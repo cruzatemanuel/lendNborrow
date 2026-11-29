@@ -10,6 +10,51 @@ import { api } from './api.js';
 let categoriesChartInstance = null;
 let collegesChartInstance = null;
 
+// Category colors aligned with .badge-category[data-category="..."] in css/styles.css
+const CATEGORY_COLORS = {
+  'Electronics & Gadgets': '#1D4ED8',
+  'Drafting & Art Supplies': '#8B1E24',
+  'Academic & Engineering': '#8B1E24',
+  'Books & Reviewers': '#9A5B13',
+  'Sports & Recreation': '#16794B',
+  'Sports': '#16794B',
+  'Clothing': '#6D28D9',
+  'Event & Media Gear': '#0F766E',
+  'Lab & Workshops': '#0F766E',
+  'Lab & Workshop': '#0F766E',
+  'Other': '#475569'
+};
+
+// College colors (lighter pastel tones to distinguish from category colors):
+// CICS (Light Blue), COE (Light Red), CET (Light Yellow), CAFAD (Light Green)
+const COLLEGE_COLORS = {
+  CICS: '#60A5FA',
+  COE: '#F87171',
+  CET: '#FDE047',
+  CAFAD: '#4ADE80'
+};
+
+const COLLEGE_BORDER_COLORS = {
+  CICS: '#3B82F6',
+  COE: '#EF4444',
+  CET: '#EAB308',
+  CAFAD: '#22C55E'
+};
+
+function getCategoryColor(categoryName) {
+  return CATEGORY_COLORS[categoryName] || CATEGORY_COLORS.Other;
+}
+
+function getCollegeColor(collegeName) {
+  const key = String(collegeName || '').trim().toUpperCase();
+  return COLLEGE_COLORS[key] || '#94A3B8';
+}
+
+function getCollegeBorderColor(collegeName) {
+  const key = String(collegeName || '').trim().toUpperCase();
+  return COLLEGE_BORDER_COLORS[key] || '#64748B';
+}
+
 export async function getMyAnalytics() {
   return await api.get('/analytics/me');
 }
@@ -152,6 +197,7 @@ export function initCommunityCharts(data = {}) {
       setChartEmptyState(categoryCanvas, null);
       const labels = topCategories.map(c => c.name);
       const counts = topCategories.map(c => c.count);
+      const colors = labels.map(getCategoryColor);
 
       categoriesChartInstance = new Chart(categoryCanvas, {
         type: 'doughnut',
@@ -159,14 +205,7 @@ export function initCommunityCharts(data = {}) {
           labels,
           datasets: [{
             data: counts,
-            backgroundColor: [
-              '#8B1E24',
-              '#5E554A',
-              '#7B7266',
-              '#A39B8F',
-              '#C7C0B5',
-              '#DFD9CE'
-            ],
+            backgroundColor: colors,
             borderWidth: 2,
             borderColor: '#FFFFFF'
           }]
@@ -203,6 +242,8 @@ export function initCommunityCharts(data = {}) {
       setChartEmptyState(collegeCanvas, null);
       const labels = collegeActivity.map(c => c.college);
       const counts = collegeActivity.map(c => c.count);
+      const colors = labels.map(getCollegeColor);
+      const borderColors = labels.map(getCollegeBorderColor);
 
       collegesChartInstance = new Chart(collegeCanvas, {
         type: 'bar',
@@ -211,7 +252,9 @@ export function initCommunityCharts(data = {}) {
           datasets: [{
             label: 'Borrow requests',
             data: counts,
-            backgroundColor: '#8B1E24',
+            backgroundColor: colors,
+            borderColor: borderColors,
+            borderWidth: 1,
             borderRadius: 4,
             maxBarThickness: 40
           }]

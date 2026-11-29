@@ -1566,7 +1566,8 @@ tr:last-child td {
   background: currentColor;
 }
 
-.badge-category[data-category="Academic & Engineering"] {
+.badge-category[data-category="Academic & Engineering"],
+.badge-category[data-category="Drafting & Art Supplies"] {
   color: #8B1E24;
   font-family: var(--font-display);
   font-synthesis: none;
@@ -1583,7 +1584,9 @@ tr:last-child td {
   letter-spacing: -0.01em;
 }
 
-.badge-category[data-category="Lab & Workshop"] {
+.badge-category[data-category="Lab & Workshops"],
+.badge-category[data-category="Lab & Workshop"],
+.badge-category[data-category="Event & Media Gear"] {
   color: #0F766E;
   font-family: var(--font-family);
   font-size: 12px;
@@ -1606,6 +1609,16 @@ tr:last-child td {
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0.03em;
+}
+
+.badge-category[data-category="Sports & Recreation"],
+.badge-category[data-category="Sports"] {
+  color: #16794B;
+  font-family: var(--font-display);
+  font-synthesis: none;
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.025em;
 }
 
 .badge-category[data-category="Other"] {

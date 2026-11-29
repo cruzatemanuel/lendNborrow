@@ -135,7 +135,7 @@ async function run() {
         body: JSON.stringify({
           title: 'Verification Scientific Calculator',
           description: 'Temporary verification listing.',
-          category: 'Academic & Engineering',
+          category: 'Electronics & Gadgets',
           condition: 'Good',
           pickup_location: 'CICS Building',
           max_borrow_days: 7
