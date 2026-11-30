@@ -6,6 +6,9 @@
 // ========================================================
 
 import { api } from './api.js';
+import { initCardGlow } from './layout.js';
+
+export { initCardGlow as initDashboardCardGlow };
 
 let categoriesChartInstance = null;
 let collegesChartInstance = null;
@@ -61,104 +64,6 @@ export async function getMyAnalytics() {
 
 export async function getCommunityAnalytics() {
   return await api.get('/analytics/community');
-}
-
-const MAX_TILT_DEG = 7;
-
-/**
- * Attaches lightweight mousemove/mouseleave listeners to [data-glow-card] surfaces:
- * - Updates --mouse-x and --mouse-y via requestAnimationFrame for the 220px radial spotlight.
- * - On [data-tilt-card] surfaces (KPI cards & Analytics chart cards), computes normalized
- *   cursor offsets (-0.5 to +0.5) to drive 3D directional tilt (--rotate-x, --rotate-y)
- *   and dynamic shadow parallax (--shadow-x, --shadow-y), resetting smoothly on mouseleave.
- */
-export function initDashboardCardGlow(root = document) {
-  const reducedMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const coarsePointerMq = window.matchMedia('(hover: none) and (pointer: coarse)');
-
-  const cards = root.querySelectorAll('[data-glow-card]');
-  cards.forEach((card) => {
-    if (card.dataset.glowBound === '1') return;
-    card.dataset.glowBound = '1';
-
-    const isTiltCard = card.hasAttribute('data-tilt-card');
-    const hitTarget = isTiltCard ? (card.closest('.card-tilt-wrap') || card) : card;
-
-    let rafId = 0;
-    let lastClientX = 0;
-    let lastClientY = 0;
-
-    const applyFrame = () => {
-      rafId = 0;
-      const rect = hitTarget.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-
-      const localX = lastClientX - rect.left;
-      const localY = lastClientY - rect.top;
-
-      card.style.setProperty('--mouse-x', `${localX.toFixed(1)}px`);
-      card.style.setProperty('--mouse-y', `${localY.toFixed(1)}px`);
-
-      if (isTiltCard && !reducedMotionMq.matches) {
-        const normX = Math.max(-0.5, Math.min(0.5, localX / rect.width - 0.5));
-        const normY = Math.max(-0.5, Math.min(0.5, localY / rect.height - 0.5));
-
-        const rotateX = -normY * MAX_TILT_DEG * 2;
-        const rotateY = normX * MAX_TILT_DEG * 2;
-        const shadowX = -normX * 16;
-        const shadowY = 14 - normY * 12;
-
-        card.style.setProperty('--rotate-x', `${rotateX.toFixed(2)}deg`);
-        card.style.setProperty('--rotate-y', `${rotateY.toFixed(2)}deg`);
-        card.style.setProperty('--shadow-x', `${shadowX.toFixed(1)}px`);
-        card.style.setProperty('--shadow-y', `${shadowY.toFixed(1)}px`);
-      }
-    };
-
-    const onMouseEnter = (event) => {
-      if (coarsePointerMq.matches) return;
-      lastClientX = event.clientX;
-      lastClientY = event.clientY;
-      if (isTiltCard && !reducedMotionMq.matches) {
-        card.classList.add('is-tilting');
-      }
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-      applyFrame();
-    };
-
-    const onMouseMove = (event) => {
-      if (coarsePointerMq.matches) return;
-      lastClientX = event.clientX;
-      lastClientY = event.clientY;
-      if (isTiltCard && !reducedMotionMq.matches && !card.classList.contains('is-tilting')) {
-        card.classList.add('is-tilting');
-      }
-      if (!rafId) {
-        rafId = requestAnimationFrame(applyFrame);
-      }
-    };
-
-    const onMouseLeave = () => {
-      if (rafId) {
-        cancelAnimationFrame(rafId);
-        rafId = 0;
-      }
-      if (isTiltCard) {
-        card.classList.remove('is-tilting');
-        card.style.setProperty('--rotate-x', '0deg');
-        card.style.setProperty('--rotate-y', '0deg');
-        card.style.setProperty('--shadow-x', '0px');
-        card.style.setProperty('--shadow-y', '14px');
-      }
-    };
-
-    hitTarget.addEventListener('mouseenter', onMouseEnter, { passive: true });
-    hitTarget.addEventListener('mousemove', onMouseMove, { passive: true });
-    hitTarget.addEventListener('mouseleave', onMouseLeave, { passive: true });
-  });
 }
 
 /**

@@ -6,6 +6,125 @@
 import { getMe, logout } from './auth.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+const MAX_TILT_DEG = 7;
+
+let glowMutationObserver = null;
+
+/**
+ * Binds cursor-tracking radial spotlight (--mouse-x, --mouse-y) to a single
+ * [data-glow-card] element, plus optional 3D tilt if [data-tilt-card] is set.
+ * Stationary cards (without [data-tilt-card]) receive spotlight coordinates only.
+ */
+export function bindCardGlowElement(card) {
+  if (!card || card.nodeType !== 1 || card.dataset.glowBound === '1') return;
+  card.dataset.glowBound = '1';
+
+  const reducedMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const coarsePointerMq = window.matchMedia('(hover: none) and (pointer: coarse)');
+  const isTiltCard = card.hasAttribute('data-tilt-card');
+  const hitTarget = isTiltCard ? (card.closest('.card-tilt-wrap') || card) : card;
+
+  let rafId = 0;
+  let lastClientX = 0;
+  let lastClientY = 0;
+
+  const applyFrame = () => {
+    rafId = 0;
+    const rect = hitTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    const localX = lastClientX - rect.left;
+    const localY = lastClientY - rect.top;
+
+    card.style.setProperty('--mouse-x', `${localX.toFixed(1)}px`);
+    card.style.setProperty('--mouse-y', `${localY.toFixed(1)}px`);
+
+    if (isTiltCard && !reducedMotionMq.matches) {
+      const normX = Math.max(-0.5, Math.min(0.5, localX / rect.width - 0.5));
+      const normY = Math.max(-0.5, Math.min(0.5, localY / rect.height - 0.5));
+
+      const rotateX = -normY * MAX_TILT_DEG * 2;
+      const rotateY = normX * MAX_TILT_DEG * 2;
+      const shadowX = -normX * 16;
+      const shadowY = 14 - normY * 12;
+
+      card.style.setProperty('--rotate-x', `${rotateX.toFixed(2)}deg`);
+      card.style.setProperty('--rotate-y', `${rotateY.toFixed(2)}deg`);
+      card.style.setProperty('--shadow-x', `${shadowX.toFixed(1)}px`);
+      card.style.setProperty('--shadow-y', `${shadowY.toFixed(1)}px`);
+    }
+  };
+
+  const onMouseEnter = (event) => {
+    if (coarsePointerMq.matches) return;
+    lastClientX = event.clientX;
+    lastClientY = event.clientY;
+    if (isTiltCard && !reducedMotionMq.matches) {
+      card.classList.add('is-tilting');
+    }
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    applyFrame();
+  };
+
+  const onMouseMove = (event) => {
+    if (coarsePointerMq.matches) return;
+    lastClientX = event.clientX;
+    lastClientY = event.clientY;
+    if (isTiltCard && !reducedMotionMq.matches && !card.classList.contains('is-tilting')) {
+      card.classList.add('is-tilting');
+    }
+    if (!rafId) {
+      rafId = requestAnimationFrame(applyFrame);
+    }
+  };
+
+  const onMouseLeave = () => {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
+    if (isTiltCard) {
+      card.classList.remove('is-tilting');
+      card.style.setProperty('--rotate-x', '0deg');
+      card.style.setProperty('--rotate-y', '0deg');
+      card.style.setProperty('--shadow-x', '0px');
+      card.style.setProperty('--shadow-y', '14px');
+    }
+  };
+
+  hitTarget.addEventListener('mouseenter', onMouseEnter, { passive: true });
+  hitTarget.addEventListener('mousemove', onMouseMove, { passive: true });
+  hitTarget.addEventListener('mouseleave', onMouseLeave, { passive: true });
+}
+
+/**
+ * Shared initializer that binds cursor-tracking glow across static and dynamically
+ * rendered [data-glow-card] elements (e.g., after async Supabase fetches).
+ */
+export function initCardGlow(root = document) {
+  if (root.matches?.('[data-glow-card]')) {
+    bindCardGlowElement(root);
+  }
+  root.querySelectorAll?.('[data-glow-card]').forEach(bindCardGlowElement);
+
+  if (!glowMutationObserver && typeof MutationObserver !== 'undefined' && document.body) {
+    glowMutationObserver = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.matches?.('[data-glow-card]')) {
+            bindCardGlowElement(node);
+          }
+          node.querySelectorAll?.('[data-glow-card]').forEach(bindCardGlowElement);
+        }
+      }
+    });
+    glowMutationObserver.observe(document.body, { childList: true, subtree: true });
+  }
+}
 
 /**
  * Creates an accessible decorative SVG icon element without innerHTML.
@@ -173,6 +292,7 @@ function createPageTopHeader() {
  * Initializes the global persistent left-hand sidebar, mobile drawer, top campus header, and user auth footer.
  */
 export async function initLayout() {
+  initCardGlow();
   if (document.getElementById('sidebar-drawer')) return;
 
   const headerPlaceholder = document.querySelector('header.hdr, #header, #navbar');
