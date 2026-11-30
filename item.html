@@ -9,14 +9,19 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
   <link rel="stylesheet" href="/css/theme.css">
-  <link rel="stylesheet" href="/css/styles.css?v=fb2">
+  <link rel="stylesheet" href="/css/styles.css?v=fb3">
 </head>
 <body>
   <header id="header" class="hdr"></header>
 
   <main class="main-content">
     <div class="breadcrumb-bar">
-      <a href="/browse.html" class="back-link">Back to Catalog</a>
+      <a href="/browse.html" class="back-btn">
+        <svg class="back-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+        <span>Back to Catalog</span>
+      </a>
     </div>
 
     <div id="loading-box" class="loading-box">
@@ -28,7 +33,12 @@
       <h3>Item Not Found</h3>
       <p>This listing may have been removed or is no longer available.</p>
       <div class="empty-state-actions">
-        <a href="/browse.html" class="btn btn-outline btn-sm">Back to Catalog</a>
+        <a href="/browse.html" class="back-btn">
+          <svg class="back-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span>Back to Catalog</span>
+        </a>
       </div>
     </div>
 
