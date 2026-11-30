@@ -23,40 +23,82 @@
       </div>
       <div class="page-actions">
         <a href="/listing-form.html" class="btn btn-maroon">List an Item</a>
-        <a href="/browse.html" class="btn btn-outline">Browse Catalog</a>
+        <a href="/browse.html" class="btn btn-black">Browse Catalog</a>
       </div>
     </div>
 
     <div class="stat-panel-grid">
-      <div class="stat-card">
-        <div class="stat-card-hdr">Active Listings</div>
-        <div class="stat-card-body">
-          <div class="stat-value" id="stat-active-listings">0</div>
-          <div class="stat-desc">available to lend</div>
+      <div class="card-tilt-wrap">
+        <div class="stat-card" data-glow-card data-tilt-card>
+          <div class="stat-card-hdr">
+            <span>Active Listings</span>
+            <span class="stat-card-icon-wrap" aria-hidden="true">
+              <svg class="stat-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"></path>
+                <path d="m3.3 7 8.7 5 8.7-5"></path>
+                <path d="M12 22V12"></path>
+              </svg>
+            </span>
+          </div>
+          <div class="stat-card-body">
+            <div class="stat-value" id="stat-active-listings">0</div>
+            <div class="stat-desc">available to lend</div>
+          </div>
         </div>
       </div>
 
-      <div class="stat-card">
-        <div class="stat-card-hdr">My Borrowed Items</div>
-        <div class="stat-card-body">
-          <div class="stat-value" id="stat-items-borrowing">0</div>
-          <div class="stat-desc">currently on loan</div>
+      <div class="card-tilt-wrap">
+        <div class="stat-card" data-glow-card data-tilt-card>
+          <div class="stat-card-hdr">
+            <span>My Borrowed Items</span>
+            <span class="stat-card-icon-wrap" aria-hidden="true">
+              <svg class="stat-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+                <rect x="8" y="2" width="8" height="4" rx="1"></rect>
+                <path d="M9 14l2 2 4-4"></path>
+              </svg>
+            </span>
+          </div>
+          <div class="stat-card-body">
+            <div class="stat-value" id="stat-items-borrowing">0</div>
+            <div class="stat-desc">currently on loan</div>
+          </div>
         </div>
       </div>
 
-      <div class="stat-card">
-        <div class="stat-card-hdr">Pending Approvals</div>
-        <div class="stat-card-body">
-          <div class="stat-value" id="stat-pending-requests">0</div>
-          <div class="stat-desc">awaiting response</div>
+      <div class="card-tilt-wrap">
+        <div class="stat-card" data-glow-card data-tilt-card>
+          <div class="stat-card-hdr">
+            <span>Pending Approvals</span>
+            <span class="stat-card-icon-wrap" aria-hidden="true">
+              <svg class="stat-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="9"></circle>
+                <polyline points="12 7 12 12 15.5 14"></polyline>
+              </svg>
+            </span>
+          </div>
+          <div class="stat-card-body">
+            <div class="stat-value" id="stat-pending-requests">0</div>
+            <div class="stat-desc">awaiting response</div>
+          </div>
         </div>
       </div>
 
-      <div class="stat-card">
-        <div class="stat-card-hdr">Completed Returns</div>
-        <div class="stat-card-body">
-          <div class="stat-value" id="stat-completed-returns">0</div>
-          <div class="stat-desc">returned on campus</div>
+      <div class="card-tilt-wrap">
+        <div class="stat-card" data-glow-card data-tilt-card>
+          <div class="stat-card-hdr">
+            <span>Completed Returns</span>
+            <span class="stat-card-icon-wrap" aria-hidden="true">
+              <svg class="stat-card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                <polyline points="22 4 12 14.01 9 11.01"></polyline>
+              </svg>
+            </span>
+          </div>
+          <div class="stat-card-body">
+            <div class="stat-value" id="stat-completed-returns">0</div>
+            <div class="stat-desc">returned on campus</div>
+          </div>
         </div>
       </div>
     </div>
@@ -64,7 +106,7 @@
     <div class="dashboard-grid">
       <div class="dashboard-main-col">
 
-        <div class="card">
+        <div class="card dashboard-card-stationary" data-glow-card>
           <div class="card-body">
             <div class="card-header-row">
               <h2 class="section-title">Recent Borrowing History</h2>
@@ -91,22 +133,26 @@
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-body">
-            <h2 class="section-title">Campus Lending Analytics</h2>
+        <section class="analytics-section" aria-labelledby="analytics-section-title">
+          <div class="analytics-section-header">
+            <h2 class="section-title" id="analytics-section-title">Campus Lending Analytics</h2>
             <p class="section-subtitle">
               Live category breakdown and borrowing activity across BatStateU Alangilan colleges
             </p>
+          </div>
 
-            <div class="analytics-grid">
-              <div class="analytics-card">
+          <div class="analytics-grid">
+            <div class="card-tilt-wrap">
+              <div class="analytics-card" data-glow-card data-tilt-card>
                 <h3 class="analytics-card-title">Top Items by Category</h3>
                 <div class="analytics-chart-box">
                   <canvas id="chart-categories"></canvas>
                 </div>
               </div>
+            </div>
 
-              <div class="analytics-card">
+            <div class="card-tilt-wrap">
+              <div class="analytics-card" data-glow-card data-tilt-card>
                 <h3 class="analytics-card-title">Borrowing Activity by College</h3>
                 <div class="analytics-chart-box">
                   <canvas id="chart-colleges"></canvas>
@@ -114,11 +160,11 @@
               </div>
             </div>
           </div>
-        </div>
+        </section>
 
       </div>
 
-      <aside class="sidebar-blush">
+      <aside class="sidebar-blush dashboard-card-stationary" data-glow-card>
         <h3 class="sidebar-title">Recent Activity</h3>
         <div id="activity-container" class="activity-list">
           <div class="loading-box">
@@ -140,11 +186,13 @@
       getCommunityAnalytics,
       renderStatCards,
       renderActivityFeed,
-      initCommunityCharts
+      initCommunityCharts,
+      initDashboardCardGlow
     } from '/js/analytics.js';
     import { createStatusBadge } from '/js/requests.js';
 
     async function loadDashboard() {
+      initDashboardCardGlow();
       await initLayout();
 
       let user;
