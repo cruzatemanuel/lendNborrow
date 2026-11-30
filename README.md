@@ -48,6 +48,8 @@ In your Supabase SQL Editor, run:
 
 1. `supabase/migrations/001_initial_schema.sql`
 2. `supabase/migrations/002_functions.sql`
+3. `supabase/migrations/003_add_item_liability.sql`
+4. `supabase/migrations/004_add_item_facebook_url.sql`
 
 If your database previously contained test or seeded demo rows, run `cleanup_demo_data.sql` in the Supabase SQL Editor to remove them cleanly without affecting schema constraints or RLS policies.
 

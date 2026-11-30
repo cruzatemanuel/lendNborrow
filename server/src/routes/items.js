@@ -93,7 +93,91 @@ function parseAndValidateLiability(body = {}, existingItem = null) {
 }
 
 /**
- * Helper: Normalize item record so liability fields are consistently typed
+ * Helper: Check whether a URL hostname belongs to Facebook (facebook.com or fb.com).
+ */
+function isAllowedFacebookHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return (
+    host === 'facebook.com' ||
+    host.endsWith('.facebook.com') ||
+    host === 'fb.com' ||
+    host.endsWith('.fb.com')
+  );
+}
+
+/**
+ * Helper: Validate and sanitize optional lender Facebook profile URL.
+ * Rejects non-HTTP(S) schemes (e.g., javascript:) and non-Facebook domains,
+ * returning { facebook_url: null } when empty or { error } when invalid.
+ */
+export function parseAndValidateFacebookUrl(rawValue) {
+  if (rawValue === undefined || rawValue === null) {
+    return { facebook_url: null };
+  }
+
+  const trimmed = String(rawValue).trim();
+  if (trimmed === '') {
+    return { facebook_url: null };
+  }
+
+  if (trimmed.length > 500) {
+    return { error: 'Facebook Profile Link must be 500 characters or fewer.' };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return {
+      error:
+        'Facebook Profile Link must be a valid http:// or https:// URL (e.g., https://www.facebook.com/your.profile).'
+    };
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return {
+      error: 'Facebook Profile Link must use http:// or https://.'
+    };
+  }
+
+  if (!isAllowedFacebookHost(parsed.hostname)) {
+    return {
+      error: 'Please enter a valid Facebook profile link (facebook.com or fb.com).'
+    };
+  }
+
+  const cleanPath = (parsed.pathname || '').replace(/\/+$/, '');
+  if (!cleanPath && !parsed.searchParams.has('id')) {
+    return {
+      error:
+        'Please include a specific Facebook profile path or ID (e.g., https://www.facebook.com/your.profile).'
+    };
+  }
+
+  return { facebook_url: parsed.toString() };
+}
+
+/**
+ * Helper: Sanitize a stored facebook_url before returning to clients.
+ */
+function sanitizeStoredFacebookUrl(rawValue) {
+  if (typeof rawValue !== 'string' || !rawValue.trim()) return null;
+  try {
+    const parsed = new URL(rawValue.trim());
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      isAllowedFacebookHost(parsed.hostname)
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/**
+ * Helper: Normalize item record so liability and facebook_url fields are consistently typed
  * even for legacy records where values are null or false.
  */
 export function normalizeItemRecord(item) {
@@ -116,7 +200,8 @@ export function normalizeItemRecord(item) {
     ...item,
     has_liability: hasLiability && cleanAmount !== null,
     liability_amount: hasLiability ? cleanAmount : null,
-    liability_terms: hasLiability && cleanAmount !== null ? cleanTerms : null
+    liability_terms: hasLiability && cleanAmount !== null ? cleanTerms : null,
+    facebook_url: sanitizeStoredFacebookUrl(item.facebook_url)
   };
 }
 
@@ -318,6 +403,11 @@ router.post(
       return res.status(400).json({ error: liability.error });
     }
 
+    const facebookResult = parseAndValidateFacebookUrl(req.body?.facebook_url);
+    if (facebookResult.error) {
+      return res.status(400).json({ error: facebookResult.error });
+    }
+
     try {
       let imageUrl = null;
       if (req.file) {
@@ -335,6 +425,7 @@ router.post(
         has_liability: liability.has_liability,
         liability_amount: liability.liability_amount,
         liability_terms: liability.liability_terms,
+        facebook_url: facebookResult.facebook_url,
         image_url: imageUrl,
         status: 'available'
       };
@@ -345,21 +436,34 @@ router.post(
         .select()
         .single();
 
-      // Graceful fallback if migration 003 has not been executed in remote Supabase yet
+      // Graceful fallback if optional migrations (003 / 004) have not been executed in remote Supabase yet
       if (
         error &&
-        /has_liability|liability_amount|liability_terms/i.test(error.message || '') &&
-        !liability.has_liability
+        /has_liability|liability_amount|liability_terms|facebook_url/i.test(error.message || '')
       ) {
-        const {
-          has_liability: _hl,
-          liability_amount: _la,
-          liability_terms: _lt,
-          ...legacyPayload
-        } = insertPayload;
+        if (/facebook_url/i.test(error.message || '') && facebookResult.facebook_url) {
+          return res.status(400).json({
+            error:
+              'Database schema update required: please run supabase/migrations/004_add_item_facebook_url.sql in Supabase SQL Editor.'
+          });
+        }
+
+        const retryPayload = { ...insertPayload };
+        if (/facebook_url/i.test(error.message || '') && !facebookResult.facebook_url) {
+          delete retryPayload.facebook_url;
+        }
+        if (
+          /has_liability|liability_amount|liability_terms/i.test(error.message || '') &&
+          !liability.has_liability
+        ) {
+          delete retryPayload.has_liability;
+          delete retryPayload.liability_amount;
+          delete retryPayload.liability_terms;
+        }
+
         const retryResult = await supabaseAdmin
           .from('items')
-          .insert(legacyPayload)
+          .insert(retryPayload)
           .select()
           .single();
         newItem = retryResult.data;
@@ -397,7 +501,8 @@ async function handleUpdateItem(req, res) {
     status,
     has_liability,
     liability_amount,
-    liability_terms
+    liability_terms,
+    facebook_url
   } = req.body || {};
 
   try {
@@ -463,6 +568,14 @@ async function handleUpdateItem(req, res) {
       updates.liability_terms = liability.liability_terms;
     }
 
+    if (facebook_url !== undefined) {
+      const facebookResult = parseAndValidateFacebookUrl(facebook_url);
+      if (facebookResult.error) {
+        return res.status(400).json({ error: facebookResult.error });
+      }
+      updates.facebook_url = facebookResult.facebook_url;
+    }
+
     if (req.file) {
       updates.image_url = await uploadItemImage(req.user.id, req.file);
     }
@@ -474,21 +587,34 @@ async function handleUpdateItem(req, res) {
       .select()
       .single();
 
-    // Graceful fallback if migration 003 has not been executed in remote Supabase yet
+    // Graceful fallback if optional migrations (003 / 004) have not been executed in remote Supabase yet
     if (
       updateError &&
-      /has_liability|liability_amount|liability_terms/i.test(updateError.message || '') &&
-      !updates.has_liability
+      /has_liability|liability_amount|liability_terms|facebook_url/i.test(updateError.message || '')
     ) {
-      const {
-        has_liability: _hl,
-        liability_amount: _la,
-        liability_terms: _lt,
-        ...legacyUpdates
-      } = updates;
+      if (/facebook_url/i.test(updateError.message || '') && updates.facebook_url) {
+        return res.status(400).json({
+          error:
+            'Database schema update required: please run supabase/migrations/004_add_item_facebook_url.sql in Supabase SQL Editor.'
+        });
+      }
+
+      const retryUpdates = { ...updates };
+      if (/facebook_url/i.test(updateError.message || '') && !updates.facebook_url) {
+        delete retryUpdates.facebook_url;
+      }
+      if (
+        /has_liability|liability_amount|liability_terms/i.test(updateError.message || '') &&
+        !updates.has_liability
+      ) {
+        delete retryUpdates.has_liability;
+        delete retryUpdates.liability_amount;
+        delete retryUpdates.liability_terms;
+      }
+
       const retryResult = await supabaseAdmin
         .from('items')
-        .update(legacyUpdates)
+        .update(retryUpdates)
         .eq('id', id)
         .select()
         .single();

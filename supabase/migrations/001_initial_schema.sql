@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS public.items (
   has_liability BOOLEAN NOT NULL DEFAULT FALSE,
   liability_amount NUMERIC(10, 2) NULL,
   liability_terms TEXT NULL,
+  facebook_url TEXT NULL,
   image_url TEXT,
   status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available', 'borrowed', 'unavailable', 'lost')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now()),
@@ -45,6 +46,10 @@ CREATE TABLE IF NOT EXISTS public.items (
   CONSTRAINT items_liability_amount_check CHECK (
     (has_liability = FALSE AND liability_amount IS NULL)
     OR (has_liability = TRUE AND liability_amount IS NOT NULL AND liability_amount > 0)
+  ),
+  CONSTRAINT items_facebook_url_scheme_check CHECK (
+    facebook_url IS NULL
+    OR facebook_url ~* '^https?://'
   )
 );
 

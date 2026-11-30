@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
   <link rel="stylesheet" href="/css/theme.css">
-  <link rel="stylesheet" href="/css/styles.css">
+  <link rel="stylesheet" href="/css/styles.css?v=fb1">
 </head>
 <body>
   <header id="header" class="hdr"></header>
@@ -67,6 +67,20 @@
         <div class="form-group">
           <label for="description">Description & Borrowing Notes</label>
           <textarea id="description" rows="4" placeholder="Include accessories, care instructions, or available handover hours..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label for="facebook_url">Facebook Profile Link</label>
+          <input
+            type="url"
+            id="facebook_url"
+            name="facebook_url"
+            placeholder="https://www.facebook.com/your.profile"
+            autocomplete="url"
+          />
+          <div class="form-help">
+            Optional — share your Facebook profile link so borrowers can coordinate campus handovers
+          </div>
         </div>
 
         <div class="liability-section" id="liability-section">
@@ -153,7 +167,13 @@
   <script type="module">
     import { initLayout, showToast } from '/js/layout.js';
     import { getMe } from '/js/auth.js';
-    import { getItem, createItem, updateItem, formatPesoAmount } from '/js/items.js';
+    import {
+      getItem,
+      createItem,
+      updateItem,
+      formatPesoAmount,
+      validateFacebookProfileUrl
+    } from '/js/items.js?v=fb1';
 
     await initLayout();
 
@@ -174,6 +194,7 @@
     const imageInput = document.getElementById('image');
     const imgPreviewBox = document.getElementById('img-preview-box');
     const imgPreview = document.getElementById('img-preview');
+    const facebookUrlInput = document.getElementById('facebook_url');
 
     const liabilitySection = document.getElementById('liability-section');
     const hasLiabilityInput = document.getElementById('has_liability');
@@ -253,6 +274,7 @@
         document.getElementById('pickup_location').value = item.pickup_location;
         document.getElementById('max_borrow_days').value = item.max_borrow_days;
         document.getElementById('description').value = item.description || '';
+        facebookUrlInput.value = item.facebook_url || '';
 
         const itemHasLiability = Boolean(item.has_liability && Number(item.liability_amount) > 0);
         hasLiabilityInput.checked = itemHasLiability;
@@ -272,6 +294,14 @@
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       errorAlert.classList.add('hidden');
+
+      const fbValidation = validateFacebookProfileUrl(facebookUrlInput.value);
+      if (!fbValidation.valid) {
+        errorAlert.textContent = fbValidation.error;
+        errorAlert.classList.remove('hidden');
+        facebookUrlInput.focus();
+        return;
+      }
 
       const hasLiability = hasLiabilityInput.checked;
       let normalizedAmount = null;
@@ -302,6 +332,7 @@
       formData.append('pickup_location', document.getElementById('pickup_location').value.trim());
       formData.append('max_borrow_days', document.getElementById('max_borrow_days').value);
       formData.append('description', document.getElementById('description').value.trim());
+      formData.append('facebook_url', fbValidation.url || '');
       formData.append('has_liability', hasLiability ? 'true' : 'false');
       formData.append('liability_amount', hasLiability ? normalizedAmount : '');
       formData.append('liability_terms', hasLiability ? normalizedTerms : '');

@@ -65,7 +65,9 @@ Run the SQL migration scripts in order in the **Supabase Dashboard → SQL Edito
    - Defines atomic SQL functions: `approve_request` and `confirm_return`.
 3. `supabase/migrations/003_add_item_liability.sql`
    - Adds `has_liability`, `liability_amount`, and `liability_terms` columns and validation constraints to `public.items`.
-4. `cleanup_demo_data.sql` (if cleaning an existing database)
+4. `supabase/migrations/004_add_item_facebook_url.sql`
+   - Adds optional `facebook_url` (`TEXT NULL`) column and HTTP(S) scheme check constraint to `public.items`.
+5. `cleanup_demo_data.sql` (if cleaning an existing database)
    - Removes any previously seeded demo accounts, sample items, and test borrow requests without affecting schema constraints, triggers, or RLS policies.
 
 ---
