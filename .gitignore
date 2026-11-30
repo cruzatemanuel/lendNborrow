@@ -25,3 +25,5 @@ build/
 
 .agents/
 skills-lock.json
+
+.ua/
