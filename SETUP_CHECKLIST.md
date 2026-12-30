@@ -67,7 +67,7 @@ Run the SQL migration scripts in order in the **Supabase Dashboard → SQL Edito
    - Adds `has_liability`, `liability_amount`, and `liability_terms` columns and validation constraints to `public.items`.
 4. `supabase/migrations/004_add_item_facebook_url.sql`
    - Adds optional `facebook_url` (`TEXT NULL`) column and HTTP(S) scheme check constraint to `public.items`.
-5. `cleanup_demo_data.sql` (if cleaning an existing database)
+5. `supabase/cleanup_demo_data.sql` (if cleaning an existing database)
    - Removes any previously seeded demo accounts, sample items, and test borrow requests without affecting schema constraints, triggers, or RLS policies.
 
 ---
@@ -93,21 +93,33 @@ Run the SQL migration scripts in order in the **Supabase Dashboard → SQL Edito
 
 ---
 
-## 6. Install Dependencies & Run
+## 6. Install Dependencies, Build & Run
 
 ```bash
-# Install server dependencies
+# Install server and client dependencies
 npm --prefix server install
+npm --prefix client install
 
-# Start server
+# Build the React SPA into client/dist/
+npm run build
+
+# Start server (serves API + built client/dist/ on http://localhost:3000)
 npm start
+```
+
+For local development with Vite hot reload (`http://localhost:5173`):
+
+```bash
+npm run dev
 ```
 
 ### Health Check & Verification
 - Open `http://localhost:3000/api/health`
   - When placeholders are present: returns `503` with `{ ok: false, supabase: "not configured" }`.
   - When configured: returns `200` with `{ ok: true, supabase: "connected" }`.
-- Run API verification checks:
+- Run frontend unit tests, SPA cutover checks, and API smoke checks:
   ```bash
-  npm --prefix server run smoke
+  npm run test:client
+  npm run verify:spa
+  npm run smoke
   ```

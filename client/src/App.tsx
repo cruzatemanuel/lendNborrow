@@ -4,7 +4,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } fr
 import { setUnauthorizedHandler } from './api/client';
 import { Layout } from './components/Layout';
 import { ProtectedRoute } from './components/ProtectedRoute';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ModalProvider } from './context/ModalContext';
 import { ToastProvider } from './context/ToastContext';
 import { AuthCallbackPage } from './pages/AuthCallbackPage';
@@ -43,16 +43,18 @@ function LegacyIdQueryRedirect({
 
 function UnauthorizedBridge(): null {
   const navigate = useNavigate();
+  const { clearUser } = useAuth();
 
   useEffect(() => {
     setUnauthorizedHandler((currentPath) => {
+      clearUser();
       navigate(`/signin?redirect=${encodeURIComponent(currentPath)}`, { replace: true });
     });
 
     return () => {
       setUnauthorizedHandler(null);
     };
-  }, [navigate]);
+  }, [clearUser, navigate]);
 
   return null;
 }

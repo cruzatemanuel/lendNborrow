@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -532,7 +532,7 @@ describe('Catalog, Item Detail, and Listing Form flows', () => {
       'https://example.com/tech-pens.png'
     );
 
-    // Click Sidebar "List an Item" link (/listing-form -> /listings/new)
+    // Click Sidebar "List an Item" link (/listings/new)
     await user.click(screen.getByRole('link', { name: 'List an Item' }));
 
     await waitFor(() => {
@@ -554,5 +554,173 @@ describe('Catalog, Item Detail, and Listing Form flows', () => {
     expect(screen.getByLabelText(/Liability Terms/i)).toHaveValue('');
     expect(screen.queryByAltText('Selected item preview')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Publish Listing' })).toBeInTheDocument();
+  });
+
+  it('ListingFormPage shows error card with Retry and Back to My Listings on edit-mode load failure instead of empty form', async () => {
+    let shouldFail = true;
+
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return Promise.resolve(makeJsonResponse({ user: studentUser }));
+      }
+      if (url === '/api/items/item-99') {
+        if (shouldFail) {
+          return Promise.resolve(makeJsonResponse({ error: 'Database unavailable' }, 500));
+        }
+        return Promise.resolve(makeJsonResponse({ item: ownedItem }));
+      }
+      return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+    });
+
+    const user = userEvent.setup();
+    renderAppAt('/listings/item-99/edit');
+
+    const errorAlert = await screen.findByRole('alert');
+    expect(errorAlert).toHaveTextContent('Database unavailable');
+    expect(screen.queryByLabelText(/Item Title/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save Changes/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to My Listings' })).toHaveAttribute(
+      'href',
+      '/my-listings'
+    );
+
+    shouldFail = false;
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByDisplayValue('Staedtler Mars Tech Pen Set')).toBeInTheDocument();
+  });
+
+  it('ListingFormPage restores existingImageUrl preview when file selection is cancelled in edit mode', async () => {
+    const itemWithPhoto: Item = {
+      ...ownedItem,
+      image_url: 'https://example.com/existing-photo.png',
+    };
+
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return Promise.resolve(makeJsonResponse({ user: studentUser }));
+      }
+      if (url === '/api/items/item-99') {
+        return Promise.resolve(makeJsonResponse({ item: itemWithPhoto }));
+      }
+      return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+    });
+
+    renderAppAt('/listings/item-99/edit');
+
+    const preview = await screen.findByAltText('Selected item preview');
+    expect(preview).toHaveAttribute('src', 'https://example.com/existing-photo.png');
+
+    const fileInput = screen.getByLabelText(/Item Photo/i);
+    const replacementFile = new File(['new-bytes'], 'replacement.png', { type: 'image/png' });
+    fireEvent.change(fileInput, { target: { files: [replacementFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Selected item preview').getAttribute('src')).toMatch(
+        /^data:image\/png;base64,/
+      );
+    });
+
+    // Simulate cancelling the file picker (no file selected)
+    fireEvent.change(fileInput, { target: { files: [] } });
+
+    expect(screen.getByAltText('Selected item preview')).toHaveAttribute(
+      'src',
+      'https://example.com/existing-photo.png'
+    );
+  });
+
+  it('BrowsePage debounced search does not clobber keystrokes across the 300ms URL commit', async () => {
+    vi.useFakeTimers();
+
+    try {
+      const requestedUrls: string[] = [];
+
+      fetchMock.mockImplementation((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/auth/me') {
+          return Promise.resolve(makeJsonResponse({ error: 'Unauthorized' }, 401));
+        }
+        if (url.startsWith('/api/items')) {
+          requestedUrls.push(url);
+          return Promise.resolve(
+            makeJsonResponse({
+              items: [sampleItem],
+              pagination: { page: 1, limit: 12, total: 1, totalPages: 1 },
+            })
+          );
+        }
+        return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+      });
+
+      renderAppAt('/browse');
+
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const searchInput = screen.getByLabelText('Search items');
+
+      // Type with trailing space right before the 300ms commit fires
+      fireEvent.change(searchInput, { target: { value: 'cal ' } });
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+        await Promise.resolve();
+      });
+
+      // URL ?q=cal is committed, yet the user's draft ("cal ") must NOT be clobbered to "cal"
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/browse?q=cal');
+      expect(searchInput).toHaveValue('cal ');
+
+      // Continue typing immediately after the commit
+      fireEvent.change(searchInput, { target: { value: 'cal ruler' } });
+      await act(async () => {
+        vi.advanceTimersByTime(300);
+        await Promise.resolve();
+      });
+
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/browse?q=cal+ruler');
+      expect(searchInput).toHaveValue('cal ruler');
+      expect(requestedUrls.some((u) => u.includes('q=cal+ruler'))).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('ItemDetailPage defaults pickup and due dates using Asia/Manila timezone rather than UTC', async () => {
+    // 2026-05-10T18:00:00Z is 2026-05-11 02:00:00 in Asia/Manila (UTC+8)
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-05-10T18:00:00Z') });
+
+    try {
+      fetchMock.mockImplementation((input: RequestInfo | URL) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/auth/me') {
+          return Promise.resolve(makeJsonResponse({ user: studentUser }));
+        }
+        if (url === '/api/items/item-42') {
+          return Promise.resolve(makeJsonResponse({ item: sampleItem }));
+        }
+        return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+      });
+
+      const user = userEvent.setup();
+      renderAppAt('/items/item-42');
+
+      const requestBtn = await screen.findByRole('button', { name: /Request to Borrow/i });
+      await user.click(requestBtn);
+
+      const dialog = await screen.findByRole('dialog');
+      const pickupInput = within(dialog).getByLabelText(/Pickup Date/i);
+      const returnInput = within(dialog).getByLabelText(/Return Date/i);
+
+      expect(pickupInput).toHaveValue('2026-05-11');
+      expect(pickupInput).toHaveAttribute('min', '2026-05-11');
+      expect(returnInput).toHaveValue('2026-05-14');
+      expect(returnInput).toHaveAttribute('min', '2026-05-11');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

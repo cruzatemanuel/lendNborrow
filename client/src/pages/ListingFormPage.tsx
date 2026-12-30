@@ -40,9 +40,12 @@ function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
   const [liabilityTerms, setLiabilityTerms] = useState('');
 
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [existingImageUrl, setExistingImageUrl] = useState('');
   const [imagePreviewUrl, setImagePreviewUrl] = useState('');
 
   const [loadingItem, setLoadingItem] = useState(isEdit);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +60,7 @@ function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
     if (!editId || !user) return;
     let active = true;
     setLoadingItem(true);
+    setLoadError(null);
 
     itemsApi
       .getItem(editId)
@@ -87,10 +91,15 @@ function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
         setLiabilityTerms(
           itemHasLiability && item.liability_terms ? item.liability_terms : ''
         );
-        setImagePreviewUrl(item.image_url || '');
+        const initialImageUrl = item.image_url || '';
+        setExistingImageUrl(initialImageUrl);
+        setImagePreviewUrl(initialImageUrl);
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
+        const msg =
+          err instanceof Error && err.message ? err.message : 'Failed to load item details.';
+        setLoadError(msg);
         showToast('Failed to load item details.', 'error');
       })
       .finally(() => {
@@ -102,7 +111,7 @@ function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
     return () => {
       active = false;
     };
-  }, [editId, user, navigate, showToast]);
+  }, [editId, user, navigate, showToast, reloadToken]);
 
   const handleToggleLiability = (checked: boolean) => {
     setHasLiability(checked);
@@ -112,7 +121,7 @@ function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
     const file = event.target.files?.[0] ?? null;
     if (!file) {
       setSelectedFile(null);
-      setImagePreviewUrl('');
+      setImagePreviewUrl(existingImageUrl);
       return;
     }
 
@@ -120,7 +129,7 @@ function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
       showToast('Image size exceeds the 5 MB limit.', 'error');
       event.target.value = '';
       setSelectedFile(null);
-      setImagePreviewUrl('');
+      setImagePreviewUrl(existingImageUrl);
       return;
     }
 
@@ -213,6 +222,37 @@ function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
         <div className="loading-box" role="status">
           <div className="spinner" aria-hidden="true" />
           <p>Loading item details...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (isEdit && loadError) {
+    return (
+      <div className="auth-container auth-container-lg">
+        <div className="auth-header-left">
+          <h1 className="page-title" id="form-heading">
+            Edit Listing
+          </h1>
+          <p className="page-subtitle">
+            Provide item details, maximum borrow duration, and campus pickup location
+          </p>
+        </div>
+        <div id="load-error-card" className="empty-state" role="alert">
+          <h3>Unable to load listing</h3>
+          <p>{loadError}</p>
+          <div className="empty-state-actions">
+            <button
+              type="button"
+              className="btn btn-maroon btn-sm"
+              onClick={() => setReloadToken((prev) => prev + 1)}
+            >
+              Retry
+            </button>
+            <Link to="/my-listings" className="btn btn-secondary btn-sm">
+              Back to My Listings
+            </Link>
+          </div>
         </div>
       </div>
     );

@@ -371,4 +371,48 @@ describe('Auth flows, ProtectedRoute, and legacy .html compatibility', () => {
       access_token: 'strict-tok',
     });
   });
+
+  it('UnauthorizedBridge clears AuthContext user (switching Sidebar to guest state) and redirects to /signin on protected 401', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/profile');
+
+    try {
+      fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        if (url === '/api/auth/me') {
+          return Promise.resolve(makeJsonResponse({ user: completeUser }, 200));
+        }
+        if (url === '/api/auth/profile' && init?.method === 'PATCH') {
+          return Promise.resolve(makeJsonResponse({ error: 'Session expired' }, 401));
+        }
+        if (url === '/api/auth/config') {
+          return Promise.resolve(
+            makeJsonResponse({
+              googleAuthEnabled: false,
+              allowedEmailDomain: 'g.batstate-u.edu.ph',
+            })
+          );
+        }
+        return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+      });
+
+      renderAppAt('/profile');
+
+      expect(await screen.findByRole('heading', { name: 'Student Profile' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Sign Out' })).toBeInTheDocument();
+      expect(screen.getByText('Juan Dela Cruz')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: /Save Profile/i }));
+
+      await waitFor(() => {
+        expect(screen.getByTestId('location-probe')).toHaveTextContent('/signin?redirect=%2Fprofile');
+      });
+
+      expect(screen.queryByRole('button', { name: 'Sign Out' })).not.toBeInTheDocument();
+      expect(screen.queryByText('Juan Dela Cruz')).not.toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Sign In' })).toHaveAttribute('href', '/signin');
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
 });

@@ -10,8 +10,20 @@ import type { Item } from '../types/item';
 import { formatPesoAmount, hasItemLiability } from '../utils/format';
 import { getSafeFacebookUrl } from '../utils/validation';
 
+const manilaDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Manila',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
 function formatIsoDate(date: Date): string {
-  return date.toISOString().split('T')[0];
+  return manilaDateFormatter.format(date);
+}
+
+function addCalendarDays(isoDate: string, days: number): string {
+  const [year, month, day] = isoDate.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
 }
 
 function BackArrowIcon(): JSX.Element {
@@ -139,13 +151,11 @@ export function ItemDetailPage(): JSX.Element {
       return;
     }
 
-    const today = new Date();
-    const todayIso = formatIsoDate(today);
-    const defaultDue = new Date(today);
-    defaultDue.setDate(defaultDue.getDate() + Math.min(3, item.max_borrow_days || 1));
+    const todayIso = formatIsoDate(new Date());
+    const defaultDueIso = addCalendarDays(todayIso, Math.min(3, item.max_borrow_days || 1));
 
     setStartDate(todayIso);
-    setDueDate(formatIsoDate(defaultDue));
+    setDueDate(defaultDueIso);
     setReqMessage('');
     setRequestError(null);
     setModalOpen(true);

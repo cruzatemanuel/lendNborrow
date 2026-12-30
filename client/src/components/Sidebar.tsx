@@ -326,13 +326,13 @@ export function Sidebar(): JSX.Element {
               <div className="sidebar-action-section">
                 <SectionLabel text="Quick Action" />
                 <Link
-                  to="/listing-form"
+                  to="/listings/new"
                   id="sidebar-list-btn"
                   className={`sidebar-cta-btn${
-                    isRouteActive(location.pathname, '/listing-form') ? ' active' : ''
+                    isRouteActive(location.pathname, '/listings/new') ? ' active' : ''
                   }`}
                   aria-current={
-                    isRouteActive(location.pathname, '/listing-form') ? 'page' : undefined
+                    isRouteActive(location.pathname, '/listings/new') ? 'page' : undefined
                   }
                   onClick={closeDrawer}
                 >

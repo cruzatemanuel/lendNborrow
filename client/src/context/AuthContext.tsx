@@ -14,6 +14,7 @@ export interface AuthContextValue {
   refreshUser: () => Promise<StudentProfile | null>;
   login: (credentials: LoginPayload) => Promise<AuthUserResponse>;
   logout: () => Promise<void>;
+  clearUser: () => void;
   updateProfile: (profileData: ProfileUpdatePayload) => Promise<AuthUserResponse>;
   completeGoogleSession: (accessToken: string) => Promise<AuthUserResponse>;
 }
@@ -74,6 +75,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const clearUser = useCallback((): void => {
+    authEpochRef.current += 1;
+    setUser(null);
+    setLoading(false);
+  }, []);
+
   const updateProfile = useCallback(
     async (profileData: ProfileUpdatePayload): Promise<AuthUserResponse> => {
       const result = await authApi.updateProfile(profileData);
@@ -102,10 +109,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       refreshUser,
       login,
       logout,
+      clearUser,
       updateProfile,
       completeGoogleSession,
     }),
-    [user, loading, refreshUser, login, logout, updateProfile, completeGoogleSession]
+    [
+      user,
+      loading,
+      refreshUser,
+      login,
+      logout,
+      clearUser,
+      updateProfile,
+      completeGoogleSession,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

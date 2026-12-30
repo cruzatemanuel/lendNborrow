@@ -193,7 +193,7 @@ describe('Sidebar & Layout', () => {
     expect(screen.getByRole('link', { name: 'Browse Catalog' })).toHaveAttribute('href', '/browse');
     expect(screen.getByRole('link', { name: 'List an Item' })).toHaveAttribute(
       'href',
-      '/listing-form'
+      '/listings/new'
     );
     expect(screen.getByRole('link', { name: 'My Listings' })).toHaveAttribute(
       'href',
@@ -211,6 +211,23 @@ describe('Sidebar & Layout', () => {
     await waitFor(() => {
       expect(screen.getByText('Sign In Page')).toBeInTheDocument();
     });
+  });
+
+  it('marks "List an Item" link as active with aria-current="page" when on /listings/new', async () => {
+    fetchMock.mockResolvedValueOnce(makeJsonResponse({ user: mockUser }, 200));
+
+    render(
+      <MemoryRouter initialEntries={['/listings/new']}>
+        <AuthProvider>
+          <Sidebar />
+        </AuthProvider>
+      </MemoryRouter>
+    );
+
+    const listLink = await screen.findByRole('link', { name: 'List an Item' });
+    expect(listLink).toHaveAttribute('href', '/listings/new');
+    expect(listLink).toHaveClass('sidebar-cta-btn', 'active');
+    expect(listLink).toHaveAttribute('aria-current', 'page');
   });
 });
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { itemsApi } from '../api/items';
@@ -24,6 +24,7 @@ export function BrowsePage(): JSX.Element {
   const currentPage = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
 
   const [searchDraft, setSearchDraft] = useState(qParam);
+  const lastCommittedQRef = useRef(qParam.trim());
   const [items, setItems] = useState<Item[]>([]);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -34,6 +35,8 @@ export function BrowsePage(): JSX.Element {
   }, []);
 
   useEffect(() => {
+    if (qParam === lastCommittedQRef.current) return;
+    lastCommittedQRef.current = qParam;
     setSearchDraft(qParam);
   }, [qParam]);
 
@@ -111,7 +114,8 @@ export function BrowsePage(): JSX.Element {
     if (trimmedDraft === trimmedParam) return;
 
     const timer = setTimeout(() => {
-      updateQueryParams({ q: searchDraft, page: 1 });
+      lastCommittedQRef.current = trimmedDraft;
+      updateQueryParams({ q: trimmedDraft, page: 1 });
     }, 300);
 
     return () => clearTimeout(timer);
@@ -165,6 +169,7 @@ export function BrowsePage(): JSX.Element {
     statusParam !== 'available';
 
   const handleResetFilters = () => {
+    lastCommittedQRef.current = '';
     setSearchDraft('');
     setSearchParams({}, { replace: true });
   };
