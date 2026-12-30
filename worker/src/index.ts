@@ -1,9 +1,5 @@
-import { Hono } from 'hono';
+import { createApp } from './app';
 
-const app = new Hono();
-
-app.get('/api/health', (c) => {
-  return c.json({ ok: true });
-});
+export const app = createApp();
 
 export default app;
