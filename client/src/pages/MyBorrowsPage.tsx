@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
 import { requestsApi } from '../api/requests';
@@ -20,21 +20,31 @@ export function MyBorrowsPage(): JSX.Element {
   const [loading, setLoading] = useState(true);
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+
   const loadBorrows = useCallback(async () => {
     setLoading(true);
     try {
       const result = await requestsApi.getMyRequests();
+      if (!mountedRef.current) return;
       setRequests(result.requests ?? []);
     } catch {
+      if (!mountedRef.current) return;
       showToast('Failed to load your borrow requests.', 'error');
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }, [showToast]);
 
   useEffect(() => {
+    mountedRef.current = true;
     document.title = 'My Borrowed Items — lendNborrow';
     void loadBorrows();
+    return () => {
+      mountedRef.current = false;
+    };
   }, [loadBorrows]);
 
   const handleCancelRequest = async (req: BorrowRequest) => {
@@ -43,18 +53,22 @@ export function MyBorrowsPage(): JSX.Element {
       message: `Cancel your pending borrow request for "${req.item?.title ?? 'this item'}"?`,
       confirmText: 'Cancel Request',
     });
-    if (!confirmed) return;
+    if (!mountedRef.current || !confirmed) return;
 
     setBusyRequestId(req.id);
     try {
       await requestsApi.cancelRequest(req.id);
+      if (!mountedRef.current) return;
       showToast('Request cancelled.', 'info');
       await loadBorrows();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg = err instanceof Error && err.message ? err.message : 'Failed to cancel request.';
       showToast(msg, 'error');
     } finally {
-      setBusyRequestId(null);
+      if (mountedRef.current) {
+        setBusyRequestId(null);
+      }
     }
   };
 
@@ -66,18 +80,22 @@ export function MyBorrowsPage(): JSX.Element {
       confirmText: 'Submit Return',
       promptPlaceholder: 'e.g. Returned complete with case at CICS lobby.',
     });
-    if (note === null) return;
+    if (!mountedRef.current || note === null) return;
 
     setBusyRequestId(req.id);
     try {
       await requestsApi.submitReturn(req.id, note);
+      if (!mountedRef.current) return;
       showToast('Return submitted. Awaiting owner confirmation.', 'success');
       await loadBorrows();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg = err instanceof Error && err.message ? err.message : 'Failed to submit return.';
       showToast(msg, 'error');
     } finally {
-      setBusyRequestId(null);
+      if (mountedRef.current) {
+        setBusyRequestId(null);
+      }
     }
   };
 

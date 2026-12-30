@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { Link } from 'react-router-dom';
 import { itemsApi } from '../api/items';
@@ -28,15 +28,21 @@ export function MyListingsPage(): JSX.Element {
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
 
+  const mountedRef = useRef(true);
+
   const loadIncomingRequests = useCallback(async () => {
     setIncomingLoading(true);
     try {
       const result = await requestsApi.getIncomingRequests();
+      if (!mountedRef.current) return;
       setIncomingRequests(result.requests ?? []);
     } catch {
+      if (!mountedRef.current) return;
       showToast('Failed to load incoming requests.', 'error');
     } finally {
-      setIncomingLoading(false);
+      if (mountedRef.current) {
+        setIncomingLoading(false);
+      }
     }
   }, [showToast]);
 
@@ -44,11 +50,15 @@ export function MyListingsPage(): JSX.Element {
     setItemsLoading(true);
     try {
       const result = await itemsApi.getMyItems();
+      if (!mountedRef.current) return;
       setItems(result.items ?? []);
     } catch {
+      if (!mountedRef.current) return;
       showToast('Failed to load your listings.', 'error');
     } finally {
-      setItemsLoading(false);
+      if (mountedRef.current) {
+        setItemsLoading(false);
+      }
     }
   }, [showToast]);
 
@@ -57,21 +67,29 @@ export function MyListingsPage(): JSX.Element {
   }, [loadIncomingRequests, loadMyItems]);
 
   useEffect(() => {
+    mountedRef.current = true;
     document.title = 'My Listings & Pending Approvals — lendNborrow';
     void loadAll();
+    return () => {
+      mountedRef.current = false;
+    };
   }, [loadAll]);
 
   const handleApprove = async (requestId: string) => {
     setBusyRequestId(requestId);
     try {
       await requestsApi.approveRequest(requestId);
+      if (!mountedRef.current) return;
       showToast('Request approved.', 'success');
       await loadAll();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg = err instanceof Error && err.message ? err.message : 'Failed to approve request.';
       showToast(msg, 'error');
     } finally {
-      setBusyRequestId(null);
+      if (mountedRef.current) {
+        setBusyRequestId(null);
+      }
     }
   };
 
@@ -83,7 +101,7 @@ export function MyListingsPage(): JSX.Element {
       promptPlaceholder: 'e.g. Scheduled conflict or item needed for lab exam...',
     });
 
-    if (reason === null) return;
+    if (!mountedRef.current || reason === null) return;
     if (!reason.trim()) {
       showToast('A reason is required to decline a request.', 'error');
       return;
@@ -92,13 +110,17 @@ export function MyListingsPage(): JSX.Element {
     setBusyRequestId(requestId);
     try {
       await requestsApi.rejectRequest(requestId, reason.trim());
+      if (!mountedRef.current) return;
       showToast('Request declined.', 'info');
       await loadAll();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg = err instanceof Error && err.message ? err.message : 'Failed to decline request.';
       showToast(msg, 'error');
     } finally {
-      setBusyRequestId(null);
+      if (mountedRef.current) {
+        setBusyRequestId(null);
+      }
     }
   };
 
@@ -108,18 +130,22 @@ export function MyListingsPage(): JSX.Element {
       message: `Confirm that you handed over "${req.item?.title ?? 'this item'}" to ${req.borrower?.full_name ?? 'the borrower'}?`,
       confirmText: 'Confirm Handover',
     });
-    if (!confirmed) return;
+    if (!mountedRef.current || !confirmed) return;
 
     setBusyRequestId(req.id);
     try {
       await requestsApi.confirmPickup(req.id);
+      if (!mountedRef.current) return;
       showToast('Pickup confirmed.', 'success');
       await loadAll();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg = err instanceof Error && err.message ? err.message : 'Failed to confirm handover.';
       showToast(msg, 'error');
     } finally {
-      setBusyRequestId(null);
+      if (mountedRef.current) {
+        setBusyRequestId(null);
+      }
     }
   };
 
@@ -127,14 +153,18 @@ export function MyListingsPage(): JSX.Element {
     setBusyItemId(itemId);
     try {
       await itemsApi.toggleAvailability(itemId);
+      if (!mountedRef.current) return;
       showToast('Availability updated.', 'success');
       await loadMyItems();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg =
         err instanceof Error && err.message ? err.message : 'Failed to update availability.';
       showToast(msg, 'error');
     } finally {
-      setBusyItemId(null);
+      if (mountedRef.current) {
+        setBusyItemId(null);
+      }
     }
   };
 
@@ -144,18 +174,22 @@ export function MyListingsPage(): JSX.Element {
       message: `Permanently delete "${item.title}"?`,
       confirmText: 'Delete',
     });
-    if (!confirmed) return;
+    if (!mountedRef.current || !confirmed) return;
 
     setBusyItemId(item.id);
     try {
       await itemsApi.deleteItem(item.id);
+      if (!mountedRef.current) return;
       showToast('Item deleted.', 'success');
       await loadMyItems();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg = err instanceof Error && err.message ? err.message : 'Failed to delete item.';
       showToast(msg, 'error');
     } finally {
-      setBusyItemId(null);
+      if (mountedRef.current) {
+        setBusyItemId(null);
+      }
     }
   };
 

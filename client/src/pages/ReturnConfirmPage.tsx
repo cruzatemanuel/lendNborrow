@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, JSX } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { requestsApi } from '../api/requests';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import type { BorrowRequest } from '../types/request';
+import type { BorrowRequest, BorrowRequestStatus } from '../types/request';
+
+const RETURNABLE_STATUSES: readonly BorrowRequestStatus[] = ['return_submitted', 'borrowing'];
 
 const RETURN_CONDITION_OPTIONS = [
   { value: 'Like New', label: 'Like New (as lent)' },
@@ -27,10 +29,15 @@ export function ReturnConfirmPage(): JSX.Element {
   const [condition, setCondition] = useState('Good');
   const [submitting, setSubmitting] = useState(false);
 
+  const mountedRef = useRef(true);
   const requestId = id?.trim() ?? '';
 
   useEffect(() => {
+    mountedRef.current = true;
     document.title = 'Confirm Return — lendNborrow';
+    return () => {
+      mountedRef.current = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -42,23 +49,28 @@ export function ReturnConfirmPage(): JSX.Element {
     requestsApi
       .getRequest(requestId)
       .then((result) => {
-        if (!active) return;
+        if (!active || !mountedRef.current) return;
         const req = result.request;
         if (req.owner_id !== user.id) {
           setError('You are not authorized to confirm return for this item.');
           setRequest(null);
           return;
         }
+        if (!RETURNABLE_STATUSES.includes(req.status)) {
+          setError(`Cannot confirm return for a request with status '${req.status}'.`);
+          setRequest(null);
+          return;
+        }
         setRequest(req);
       })
       .catch((err: unknown) => {
-        if (!active) return;
+        if (!active || !mountedRef.current) return;
         const msg =
           err instanceof Error && err.message ? err.message : 'Failed to load request details.';
         setError(msg);
       })
       .finally(() => {
-        if (active) {
+        if (active && mountedRef.current) {
           setLoading(false);
         }
       });
@@ -79,9 +91,11 @@ export function ReturnConfirmPage(): JSX.Element {
 
     try {
       await requestsApi.confirmReturn(requestId, condition);
+      if (!mountedRef.current) return;
       showToast('Return confirmed. Item is now available.', 'success');
       navigate('/my-listings');
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg =
         err instanceof Error && err.message ? err.message : 'Failed to confirm return.';
       setError(msg);

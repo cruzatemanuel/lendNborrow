@@ -621,4 +621,118 @@ describe('Borrowing and lending lifecycle pages', () => {
       );
     });
   });
+
+  it('ReturnConfirmPage rejects non-returnable request statuses on load and hides the confirmation form', async () => {
+    const returnedRequest: BorrowRequest = {
+      ...incomingRequestsFixture[2],
+      id: 'req-returned',
+      status: 'returned',
+    };
+
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return Promise.resolve(makeJsonResponse({ user: ownerUser }));
+      }
+      if (url === '/api/requests/req-returned') {
+        return Promise.resolve(makeJsonResponse({ request: returnedRequest }));
+      }
+      return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+    });
+
+    renderAppAt('/returns/req-returned');
+
+    expect(
+      await screen.findByText("Cannot confirm return for a request with status 'returned'.")
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirm Return' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Returned Condition/i)).not.toBeInTheDocument();
+  });
+
+  it('unmounting while async loaders or confirmReturn submit are in flight does not fire stale navigation or toast errors', async () => {
+    let rejectIncoming!: (err: Error) => void;
+    let rejectBorrows!: (err: Error) => void;
+    let resolveConfirmReturn!: (res: Response) => void;
+
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return Promise.resolve(makeJsonResponse({ user: ownerUser }));
+      }
+      if (url === '/api/requests/incoming') {
+        return new Promise<Response>((_, reject) => {
+          rejectIncoming = reject;
+        });
+      }
+      if (url === '/api/items/mine') {
+        return Promise.resolve(makeJsonResponse({ items: [] }));
+      }
+      if (url === '/api/requests/mine') {
+        return new Promise<Response>((_, reject) => {
+          rejectBorrows = reject;
+        });
+      }
+      if (url === '/api/requests/req-9' && (!init?.method || init.method === 'GET')) {
+        return Promise.resolve(makeJsonResponse({ request: incomingRequestsFixture[2] }));
+      }
+      if (url === '/api/requests/req-9/confirm-return' && init?.method === 'POST') {
+        return new Promise<Response>((resolve) => {
+          resolveConfirmReturn = resolve;
+        });
+      }
+      if (url.startsWith('/api/items')) {
+        return Promise.resolve(
+          makeJsonResponse({
+            items: [],
+            pagination: { page: 1, limit: 12, total: 0, totalPages: 1 },
+          })
+        );
+      }
+      return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+    });
+
+    const user = userEvent.setup();
+
+    // 1. MyListingsPage: navigate away while incoming requests fetch is pending, then reject it
+    const listingsRender = renderAppAt('/my-listings');
+    expect(await screen.findByText('Loading incoming requests...')).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Browse Catalog' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/browse');
+    });
+    rejectIncoming(new Error('Network error'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Failed to load incoming requests.')).not.toBeInTheDocument();
+    listingsRender.unmount();
+
+    // 2. MyBorrowsPage: navigate away while borrow requests fetch is pending, then reject it
+    const borrowsRender = renderAppAt('/my-borrows');
+    expect(await screen.findByText('Loading your borrowing records...')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('link', { name: 'Browse Catalog' })[0]);
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/browse');
+    });
+    rejectBorrows(new Error('Network error'));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('Failed to load your borrow requests.')).not.toBeInTheDocument();
+    borrowsRender.unmount();
+
+    // 3. ReturnConfirmPage: navigate away while confirmReturn submit is in flight, then resolve it
+    renderAppAt('/returns/req-9');
+    await screen.findByRole('heading', { name: 'Staedtler T-Square' });
+    await user.click(screen.getByRole('button', { name: 'Confirm Return' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Confirming...' })).toBeDisabled();
+    });
+    await user.click(screen.getAllByRole('link', { name: 'Browse Catalog' })[0]);
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/browse');
+    });
+    resolveConfirmReturn(makeJsonResponse({ message: 'Return confirmed!' }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/browse');
+    expect(
+      screen.queryByText('Return confirmed. Item is now available.')
+    ).not.toBeInTheDocument();
+  });
 });
