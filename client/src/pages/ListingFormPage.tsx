@@ -14,9 +14,14 @@ const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 /**
  * Create/edit item listing form supporting Facebook profile URL validation,
  * damage/liability fee toggle & peso amount, and Phase 2 image preparation seam.
+ * Keyed by `editId ?? 'new'` so create <-> edit transitions reset all form and file DOM state.
  */
 export function ListingFormPage(): JSX.Element {
   const { id: editId } = useParams<{ id: string }>();
+  return <ListingFormInner key={editId ?? 'new'} editId={editId} />;
+}
+
+function ListingFormInner({ editId }: { editId?: string }): JSX.Element {
   const isEdit = Boolean(editId);
   const navigate = useNavigate();
   const { user } = useAuth();

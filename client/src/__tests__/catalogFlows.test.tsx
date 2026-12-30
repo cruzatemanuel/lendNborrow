@@ -488,4 +488,71 @@ describe('Catalog, Item Detail, and Listing Form flows', () => {
       );
     });
   });
+
+  it('navigating from edit mode (/listings/:id/edit) to create mode (/listings/new) via Sidebar resets all form fields cleanly', async () => {
+    const richOwnedItem: Item = {
+      ...ownedItem,
+      description: 'Complete 4-pen drafting set with ink cartridges.',
+      facebook_url: 'https://www.facebook.com/juan.delacruz',
+      has_liability: true,
+      liability_amount: 850,
+      liability_terms: 'Replace damaged nibs.',
+      image_url: 'https://example.com/tech-pens.png',
+    };
+
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return Promise.resolve(makeJsonResponse({ user: studentUser }));
+      }
+      if (url === '/api/items/item-99') {
+        return Promise.resolve(makeJsonResponse({ item: richOwnedItem }));
+      }
+      return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+    });
+
+    const user = userEvent.setup();
+    renderAppAt('/listings/item-99/edit');
+
+    expect(await screen.findByDisplayValue('Staedtler Mars Tech Pen Set')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Category/i)).toHaveValue('Drafting & Art Supplies');
+    expect(screen.getByLabelText(/Description/i)).toHaveValue(
+      'Complete 4-pen drafting set with ink cartridges.'
+    );
+    expect(screen.getByLabelText(/Facebook Profile Link/i)).toHaveValue(
+      'https://www.facebook.com/juan.delacruz'
+    );
+    expect(
+      screen.getByRole('switch', { name: /Require Damage \/ Liability Compensation/i })
+    ).toBeChecked();
+    expect(screen.getByLabelText(/Compensation Amount/i)).toHaveValue(850);
+    expect(screen.getByLabelText(/Liability Terms/i)).toHaveValue('Replace damaged nibs.');
+    expect(screen.getByAltText('Selected item preview')).toHaveAttribute(
+      'src',
+      'https://example.com/tech-pens.png'
+    );
+
+    // Click Sidebar "List an Item" link (/listing-form -> /listings/new)
+    await user.click(screen.getByRole('link', { name: 'List an Item' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/listings/new');
+    });
+
+    expect(screen.getByRole('heading', { name: 'List an Item' })).toBeInTheDocument();
+    expect(screen.getByLabelText(/Item Title/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Category/i)).toHaveValue('');
+    expect(screen.getByLabelText(/^Condition$/i)).toHaveValue('Good');
+    expect(screen.getByLabelText(/Campus Pickup Location/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Max Borrow Days/i)).toHaveValue(7);
+    expect(screen.getByLabelText(/Description/i)).toHaveValue('');
+    expect(screen.getByLabelText(/Facebook Profile Link/i)).toHaveValue('');
+    expect(
+      screen.getByRole('switch', { name: /Require Damage \/ Liability Compensation/i })
+    ).not.toBeChecked();
+    expect(screen.getByLabelText(/Compensation Amount/i)).toHaveValue(null);
+    expect(screen.getByLabelText(/Liability Terms/i)).toHaveValue('');
+    expect(screen.queryByAltText('Selected item preview')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish Listing' })).toBeInTheDocument();
+  });
 });
