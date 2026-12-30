@@ -523,6 +523,69 @@ describe('POST /api/auth/login & POST /api/auth/logout', () => {
     expect(body.user.verification_status).toBe('active');
   });
 
+  it('keeps suspended users suspended and skips upsert on POST /api/auth/login', async () => {
+    const suspendedProfile: StudentProfile = {
+      ...completeActiveProfile,
+      verification_status: 'suspended',
+    };
+    const { factory, mocks } = createAuthMockFactory({
+      profileSingleResult: {
+        data: suspendedProfile,
+        error: null,
+      },
+    });
+    const app = buildApp(factory);
+
+    const res = await app.request(
+      'https://lendnborrow.workers.dev/api/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: '21-12345@g.batstate-u.edu.ph',
+          password: 'password123',
+        }),
+      },
+      makeEnv()
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.upsertMock).not.toHaveBeenCalled();
+    const body = (await res.json()) as { user: StudentProfile };
+    expect(body.user.verification_status).toBe('suspended');
+  });
+
+  it('returns 500 without upserting on transient profile DB error during POST /api/auth/login', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { factory, mocks } = createAuthMockFactory({
+      profileSingleResult: {
+        data: null,
+        error: { code: 'XX000', message: 'transient connection reset' },
+      },
+    });
+    const app = buildApp(factory);
+
+    const res = await app.request(
+      'https://lendnborrow.workers.dev/api/auth/login',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: '21-12345@g.batstate-u.edu.ph',
+          password: 'password123',
+        }),
+      },
+      makeEnv()
+    );
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'Sign in failed due to a server error.',
+    });
+    expect(mocks.upsertMock).not.toHaveBeenCalled();
+    errSpy.mockRestore();
+  });
+
   it('sets Secure flag on Set-Cookie when request protocol is https:', async () => {
     const { factory } = createAuthMockFactory();
     const app = buildApp(factory);
@@ -814,5 +877,64 @@ describe('GET /api/auth/google/start & POST /api/auth/google/session', () => {
       message: 'Google sign-in successful.',
       user: createdProfile,
     });
+  });
+
+  it('keeps suspended users suspended on POST /api/auth/google/session', async () => {
+    const suspendedProfile: StudentProfile = {
+      ...completeActiveProfile,
+      verification_status: 'suspended',
+    };
+    const { factory, mocks } = createAuthMockFactory({
+      profileSingleResult: {
+        data: suspendedProfile,
+        error: null,
+      },
+    });
+    const app = buildApp(factory);
+
+    const res = await app.request(
+      'https://lendnborrow.workers.dev/api/auth/google/session',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_token: 'valid-google-jwt' }),
+      },
+      makeGoogleEnabledEnv()
+    );
+
+    expect(res.status).toBe(200);
+    expect(mocks.insertMock).not.toHaveBeenCalled();
+    expect(mocks.updateMock).not.toHaveBeenCalled();
+    const body = (await res.json()) as { user: StudentProfile };
+    expect(body.user.verification_status).toBe('suspended');
+  });
+
+  it('returns 500 without inserting on transient profile DB error during POST /api/auth/google/session', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { factory, mocks } = createAuthMockFactory({
+      profileSingleResult: {
+        data: null,
+        error: { code: 'XX000', message: 'transient db outage' },
+      },
+    });
+    const app = buildApp(factory);
+
+    const res = await app.request(
+      'https://lendnborrow.workers.dev/api/auth/google/session',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ access_token: 'valid-google-jwt' }),
+      },
+      makeGoogleEnabledEnv()
+    );
+
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      error: 'Internal error processing Google session.',
+    });
+    expect(mocks.insertMock).not.toHaveBeenCalled();
+    expect(mocks.updateMock).not.toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 });

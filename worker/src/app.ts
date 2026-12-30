@@ -46,7 +46,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
 
   app.onError((err, c) => {
     const status = err instanceof HTTPException ? err.status : 500;
-    const message =
+    const rawMessage =
       err instanceof Error && err.message
         ? err.message
         : 'An unexpected server error occurred.';
@@ -57,11 +57,20 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
       method: c.req.method,
       path: `${url.pathname}${url.search}`,
       status,
-      message,
+      message: rawMessage,
       stack: err instanceof Error ? err.stack : undefined,
     });
 
-    return c.json({ error: message }, status);
+    if (err instanceof HTTPException) {
+      if (err.res) {
+        return err.res;
+      }
+      if (status >= 400 && status < 500) {
+        return c.json({ error: rawMessage }, status);
+      }
+    }
+
+    return c.json({ error: 'An unexpected server error occurred.' }, status);
   });
 
   return app;

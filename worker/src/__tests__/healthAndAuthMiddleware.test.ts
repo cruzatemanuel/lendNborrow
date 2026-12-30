@@ -203,8 +203,8 @@ describe('Worker env config & structured logger', () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    logInfo({ event: 'worker_ready', path: '/api/health' });
-    logError({ event: 'probe_failed', status: 503 });
+    logInfo({ level: 'error', event: 'worker_ready', path: '/api/health' });
+    logError({ level: 'info', event: 'probe_failed', status: 503 });
 
     expect(logSpy).toHaveBeenCalledTimes(1);
     expect(JSON.parse(logSpy.mock.calls[0][0] as string)).toEqual({
@@ -290,7 +290,6 @@ describe('GET /api/health & requireSupabase', () => {
     expect(await errorRes.json()).toEqual({
       ok: false,
       supabase: 'connection error',
-      message: 'DB error',
     });
 
     const { factory: throwFactory } = createMockFactory({
@@ -302,7 +301,6 @@ describe('GET /api/health & requireSupabase', () => {
     expect(await throwRes.json()).toEqual({
       ok: false,
       supabase: 'unreachable',
-      message: 'network timeout',
     });
 
     errSpy.mockRestore();

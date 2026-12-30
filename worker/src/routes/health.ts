@@ -33,7 +33,6 @@ export function createHealthRoutes(): Hono<AppEnv> {
           {
             ok: false,
             supabase: 'connection error',
-            message: error.message,
           },
           503
         );
@@ -56,7 +55,6 @@ export function createHealthRoutes(): Hono<AppEnv> {
         {
           ok: false,
           supabase: 'unreachable',
-          message,
         },
         503
       );

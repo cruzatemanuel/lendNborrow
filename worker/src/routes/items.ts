@@ -10,9 +10,13 @@ import {
   normalizeItemRecord,
   parseAndValidateFacebookUrl,
   parseAndValidateLiability,
+  sanitizeSearchTerm,
   validateImageFile,
+  validateImageMagicBytes,
 } from '../utils/itemHelpers';
 import { logError } from '../utils/logger';
+
+const MAX_MULTIPART_CONTENT_LENGTH = 6 * 1024 * 1024;
 
 const OPTIONAL_SCHEMA_COLUMN_REGEX =
   /has_liability|liability_amount|liability_terms|facebook_url/i;
@@ -38,6 +42,24 @@ async function parseItemRequestPayload(c: Context<AppEnv>): Promise<ParsedItemPa
     contentType.includes('application/x-www-form-urlencoded');
 
   if (isFormPayload) {
+    if (contentType.includes('multipart/form-data')) {
+      const contentLengthHeader = c.req.header('content-length');
+      if (contentLengthHeader) {
+        const parsedLength = Number(contentLengthHeader.trim());
+        if (
+          Number.isInteger(parsedLength) &&
+          Number.isFinite(parsedLength) &&
+          parsedLength > MAX_MULTIPART_CONTENT_LENGTH
+        ) {
+          return {
+            body: {},
+            imageFile: null,
+            parseError: 'Image file size must be 5 MB or less.',
+          };
+        }
+      }
+    }
+
     try {
       const parsed = await c.req.parseBody();
       const body: Record<string, unknown> = {};
@@ -71,6 +93,25 @@ async function parseItemRequestPayload(c: Context<AppEnv>): Promise<ParsedItemPa
   return { body, imageFile: null };
 }
 
+async function validateAndReadImage(
+  file: File
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: string }> {
+  const imgCheck = validateImageFile(file);
+  if (!imgCheck.ok) {
+    return imgCheck;
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (!validateImageMagicBytes(bytes, file.type)) {
+    return {
+      ok: false,
+      error: 'Invalid image format. Only JPEG, PNG, and WebP are supported.',
+    };
+  }
+
+  return { ok: true, bytes };
+}
+
 /**
  * Uploads a validated image `File` to Supabase Storage using a UUID-based key.
  */
@@ -78,11 +119,11 @@ async function uploadItemImage(
   supabaseAdmin: SupabaseClient,
   bucket: string,
   userId: string,
-  file: File
-): Promise<string> {
+  file: File,
+  bytes: Uint8Array
+): Promise<{ imageUrl: string } | { error: string }> {
   const ext = getImageExtension(file);
   const fileName = `${userId}/${Date.now()}_${crypto.randomUUID()}${ext}`;
-  const bytes = new Uint8Array(await file.arrayBuffer());
 
   const { error: uploadError } = await supabaseAdmin.storage
     .from(bucket)
@@ -96,14 +137,14 @@ async function uploadItemImage(
       event: 'item_image_upload_failed',
       message: uploadError.message,
     });
-    throw new Error(`Image upload failed: ${uploadError.message}`);
+    return { error: 'Failed to upload item image.' };
   }
 
   const { data: publicUrlData } = supabaseAdmin.storage
     .from(bucket)
     .getPublicUrl(fileName);
 
-  return publicUrlData.publicUrl;
+  return { imageUrl: publicUrlData.publicUrl };
 }
 
 /**
@@ -162,11 +203,13 @@ async function handleUpdateItem(c: Context<AppEnv>) {
     return c.json({ error: parseError }, 400);
   }
 
+  let imageBytes: Uint8Array | null = null;
   if (imageFile) {
-    const imgCheck = validateImageFile(imageFile);
+    const imgCheck = await validateAndReadImage(imageFile);
     if (!imgCheck.ok) {
       return c.json({ error: imgCheck.error }, 400);
     }
+    imageBytes = imgCheck.bytes;
   }
 
   const {
@@ -264,13 +307,18 @@ async function handleUpdateItem(c: Context<AppEnv>) {
       updates.facebook_url = facebookResult.facebook_url;
     }
 
-    if (imageFile) {
-      updates.image_url = await uploadItemImage(
+    if (imageFile && imageBytes) {
+      const uploadResult = await uploadItemImage(
         supabaseAdmin,
         storageBucket,
         user.id,
-        imageFile
+        imageFile,
+        imageBytes
       );
+      if ('error' in uploadResult) {
+        return c.json({ error: uploadResult.error }, 500);
+      }
+      updates.image_url = uploadResult.imageUrl;
     }
 
     const result = await runWithOptionalSchemaFallback<Record<string, unknown>>(
@@ -297,9 +345,11 @@ async function handleUpdateItem(c: Context<AppEnv>) {
       item: normalizeItemRecord(result.data),
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Failed to update item.';
-    logError({ event: 'update_item_exception', message });
-    return c.json({ error: message || 'Failed to update item.' }, 500);
+    logError({
+      event: 'update_item_exception',
+      message: err instanceof Error ? err.message : String(err),
+    });
+    return c.json({ error: 'Failed to update item.' }, 500);
   }
 }
 
@@ -351,10 +401,12 @@ export function createItemsRoutes(): Hono<AppEnv> {
       }
 
       if (q && q.trim()) {
-        const searchTerm = q.trim();
-        query = query.or(
-          `title.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%`
-        );
+        const searchTerm = sanitizeSearchTerm(q);
+        if (searchTerm) {
+          query = query.or(
+            `title.ilike.%${searchTerm}%,description.ilike.%${searchTerm}%`
+          );
+        }
       }
 
       if (sort === 'oldest') {
@@ -470,11 +522,13 @@ export function createItemsRoutes(): Hono<AppEnv> {
         return c.json({ error: parseError }, 400);
       }
 
+      let imageBytes: Uint8Array | null = null;
       if (imageFile) {
-        const imgCheck = validateImageFile(imageFile);
+        const imgCheck = await validateAndReadImage(imageFile);
         if (!imgCheck.ok) {
           return c.json({ error: imgCheck.error }, 400);
         }
+        imageBytes = imgCheck.bytes;
       }
 
       const title = asString(body.title).trim();
@@ -505,13 +559,18 @@ export function createItemsRoutes(): Hono<AppEnv> {
 
       try {
         let imageUrl: string | null = null;
-        if (imageFile) {
-          imageUrl = await uploadItemImage(
+        if (imageFile && imageBytes) {
+          const uploadResult = await uploadItemImage(
             supabaseAdmin,
             storageBucket,
             user.id,
-            imageFile
+            imageFile,
+            imageBytes
           );
+          if ('error' in uploadResult) {
+            return c.json({ error: uploadResult.error }, 500);
+          }
+          imageUrl = uploadResult.imageUrl;
         }
 
         const insertPayload: Record<string, unknown> = {
@@ -552,9 +611,11 @@ export function createItemsRoutes(): Hono<AppEnv> {
           201
         );
       } catch (err) {
-        const message = err instanceof Error ? err.message : 'Failed to create listing.';
-        logError({ event: 'create_item_exception', message });
-        return c.json({ error: message || 'Failed to create listing.' }, 500);
+        logError({
+          event: 'create_item_exception',
+          message: err instanceof Error ? err.message : String(err),
+        });
+        return c.json({ error: 'Failed to create listing.' }, 500);
       }
     }
   );

@@ -8,12 +8,21 @@ import type {
   WorkerEnv,
 } from '../types/env';
 import {
+  getImageExtension,
   normalizeItemRecord,
   parseAndValidateFacebookUrl,
   parseAndValidateLiability,
   parseBoolean,
+  sanitizeSearchTerm,
   validateImageFile,
+  validateImageMagicBytes,
 } from '../utils/itemHelpers';
+
+const PNG_HEADER = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+const JPEG_HEADER = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00]);
+const WEBP_HEADER = new Uint8Array([
+  0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50,
+]);
 
 function makeEnv(overrides: Partial<WorkerEnv> = {}): WorkerEnv {
   return {
@@ -372,6 +381,25 @@ describe('itemHelpers', () => {
       error: 'Image file size must be 5 MB or less.',
     });
   });
+
+  it('getImageExtension derives extension strictly from MIME type and ignores client filename', () => {
+    expect(getImageExtension(new File([PNG_HEADER], 'evil.html', { type: 'image/png' }))).toBe('.png');
+    expect(getImageExtension(new File([JPEG_HEADER], 'photo.svg', { type: 'image/jpeg' }))).toBe('.jpg');
+    expect(getImageExtension(new File([WEBP_HEADER], 'pic.exe', { type: 'image/webp' }))).toBe('.webp');
+  });
+
+  it('validateImageMagicBytes verifies JPEG, PNG, and WebP signatures', () => {
+    expect(validateImageMagicBytes(JPEG_HEADER, 'image/jpeg')).toBe(true);
+    expect(validateImageMagicBytes(PNG_HEADER, 'image/png')).toBe(true);
+    expect(validateImageMagicBytes(WEBP_HEADER, 'image/webp')).toBe(true);
+    expect(validateImageMagicBytes(new Uint8Array([0x3c, 0x73, 0x76, 0x67]), 'image/png')).toBe(false);
+    expect(validateImageMagicBytes(JPEG_HEADER, 'image/png')).toBe(false);
+  });
+
+  it('sanitizeSearchTerm strips PostgREST filter control characters', () => {
+    expect(sanitizeSearchTerm('calc,status.eq.lost)')).toBe('calcstatus.eq.lost');
+    expect(sanitizeSearchTerm('  ,,,()*\\"  ')).toBe('');
+  });
 });
 
 describe('/api/items routes', () => {
@@ -440,6 +468,31 @@ describe('/api/items routes', () => {
       expect(call.eqs).toEqual([]);
       expect(call.orderArg).toEqual(['created_at', { ascending: true }]);
       expect(call.rangeArg).toEqual([0, 11]);
+    });
+
+    it('sanitizes q to prevent PostgREST .or() filter injection', async () => {
+      const { factory, mocks } = createItemsMockFactory({
+        browseResult: { data: [], count: 0, error: null },
+      });
+      const app = buildItemsApp(factory);
+
+      const injectedRes = await app.request(
+        '/api/items?q=calc,status.eq.lost)',
+        {},
+        makeEnv()
+      );
+      expect(injectedRes.status).toBe(200);
+      expect(mocks.queryCalls[0].orArg).toBe(
+        'title.ilike.%calcstatus.eq.lost%,description.ilike.%calcstatus.eq.lost%'
+      );
+
+      const onlyControlCharsRes = await app.request(
+        '/api/items?q=,,,()*',
+        {},
+        makeEnv()
+      );
+      expect(onlyControlCharsRes.status).toBe(200);
+      expect(mocks.queryCalls[1].orArg).toBeUndefined();
     });
   });
 
@@ -535,7 +588,7 @@ describe('/api/items routes', () => {
       form.append('facebook_url', 'https://www.facebook.com/juan.bsu');
       form.append(
         'image',
-        new File([new Uint8Array([137, 80, 78, 71])], 'calc.png', { type: 'image/png' })
+        new File([PNG_HEADER], 'calc.png', { type: 'image/png' })
       );
 
       const res = await app.request(
@@ -624,6 +677,122 @@ describe('/api/items routes', () => {
         error: 'Image file size must be 5 MB or less.',
       });
       expect(mocks.uploadMock).not.toHaveBeenCalled();
+    });
+
+    it('rejects oversized multipart Content-Length (7 MB) before buffering or uploading', async () => {
+      const { factory, mocks } = createItemsMockFactory();
+      const app = buildItemsApp(factory);
+
+      const res = await app.request(
+        '/api/items',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer tok',
+            'Content-Type': 'multipart/form-data; boundary=----testboundary',
+            'Content-Length': '7340032',
+          },
+          body: 'not-even-parsed-multipart-body',
+        },
+        makeEnv()
+      );
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: 'Image file size must be 5 MB or less.',
+      });
+      expect(mocks.uploadMock).not.toHaveBeenCalled();
+    });
+
+    it('stores valid PNG claiming evil.html filename strictly as .png', async () => {
+      const { factory, mocks } = createItemsMockFactory();
+      const app = buildItemsApp(factory);
+
+      const form = new FormData();
+      form.append('title', 'Tripod');
+      form.append('category', 'Media');
+      form.append(
+        'image',
+        new File([PNG_HEADER], 'evil.html', { type: 'image/png' })
+      );
+
+      const res = await app.request(
+        '/api/items',
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer tok' },
+          body: form,
+        },
+        makeEnv()
+      );
+
+      expect(res.status).toBe(201);
+      expect(mocks.uploadMock).toHaveBeenCalledTimes(1);
+      const [storageKey] = mocks.uploadMock.mock.calls[0];
+      expect(storageKey).toMatch(/^user-1\/\d+_[0-9a-f-]{36}\.png$/);
+    });
+
+    it('rejects non-image bytes claiming image/png with 400 before uploading', async () => {
+      const { factory, mocks } = createItemsMockFactory();
+      const app = buildItemsApp(factory);
+
+      const form = new FormData();
+      form.append('title', 'Fake Image');
+      form.append('category', 'Media');
+      form.append(
+        'image',
+        new File([new TextEncoder().encode('<script>alert(1)</script>')], 'fake.png', {
+          type: 'image/png',
+        })
+      );
+
+      const res = await app.request(
+        '/api/items',
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer tok' },
+          body: form,
+        },
+        makeEnv()
+      );
+
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({
+        error: 'Invalid image format. Only JPEG, PNG, and WebP are supported.',
+      });
+      expect(mocks.uploadMock).not.toHaveBeenCalled();
+    });
+
+    it('returns generic 500 message when storage upload fails', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { factory } = createItemsMockFactory({
+        uploadError: { message: 'internal bucket ACL secret error' },
+      });
+      const app = buildItemsApp(factory);
+
+      const form = new FormData();
+      form.append('title', 'Lens');
+      form.append('category', 'Media');
+      form.append(
+        'image',
+        new File([JPEG_HEADER], 'lens.jpg', { type: 'image/jpeg' })
+      );
+
+      const res = await app.request(
+        '/api/items',
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer tok' },
+          body: form,
+        },
+        makeEnv()
+      );
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({
+        error: 'Failed to upload item image.',
+      });
+      errSpy.mockRestore();
     });
 
     it('accepts application/json and validates liability and facebook_url', async () => {
@@ -803,7 +972,7 @@ describe('/api/items routes', () => {
       form.append('title', 'Updated Tripod');
       form.append(
         'image',
-        new File([new Uint8Array([1, 2, 3])], 'tripod.webp', { type: 'image/webp' })
+        new File([WEBP_HEADER], 'tripod.webp', { type: 'image/webp' })
       );
 
       const res = await app.request(

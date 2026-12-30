@@ -224,6 +224,7 @@ export function createAuthRoutes(): Hono<AppEnv> {
           event: 'auth_login_profile_fetch_error',
           message: profileError.message,
         });
+        return c.json({ error: 'Sign in failed due to a server error.' }, 500);
       }
 
       let currentProfile = profile;
@@ -243,7 +244,12 @@ export function createAuthRoutes(): Hono<AppEnv> {
           .select()
           .single();
 
-        if (!updateError && updated) {
+        if (updateError) {
+          logError({
+            event: 'auth_login_profile_activate_error',
+            message: updateError.message,
+          });
+        } else if (updated) {
           currentProfile = updated;
         }
       }
@@ -433,11 +439,19 @@ export function createAuthRoutes(): Hono<AppEnv> {
         );
       }
 
-      const { data: existingProfile } = await supabaseAdmin
+      const { data: existingProfile, error: profileError } = await supabaseAdmin
         .from('profiles')
         .select('*')
         .eq('id', user.id)
         .single();
+
+      if (profileError && profileError.code !== 'PGRST116') {
+        logError({
+          event: 'auth_google_profile_fetch_error',
+          message: profileError.message,
+        });
+        return c.json({ error: 'Internal error processing Google session.' }, 500);
+      }
 
       let profile = existingProfile;
 
@@ -464,17 +478,26 @@ export function createAuthRoutes(): Hono<AppEnv> {
           .single();
 
         if (createError) {
+          logError({
+            event: 'auth_google_profile_create_error',
+            message: createError.message,
+          });
           return c.json({ error: 'Failed to initialize profile for Google user.' }, 500);
         }
         profile = newProfile;
-      } else if (profile.verification_status !== 'active') {
-        const { data: updated } = await supabaseAdmin
+      } else if (profile.verification_status === 'pending') {
+        const { data: updated, error: updateError } = await supabaseAdmin
           .from('profiles')
           .update({ verification_status: 'active' })
           .eq('id', user.id)
           .select()
           .single();
-        if (updated) {
+        if (updateError) {
+          logError({
+            event: 'auth_google_profile_activate_error',
+            message: updateError.message,
+          });
+        } else if (updated) {
           profile = updated;
         }
       }

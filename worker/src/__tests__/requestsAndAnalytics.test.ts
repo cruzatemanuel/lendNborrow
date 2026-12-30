@@ -73,7 +73,7 @@ interface MockOptions {
   };
   rpcResult?: {
     data: Record<string, unknown> | null;
-    error: { message: string } | null;
+    error: { code?: string; message: string } | null;
   };
   countQueue?: Array<{
     count: number | null;
@@ -750,7 +750,7 @@ describe('/api/requests routes', () => {
       });
     });
 
-    it('approve falls back cleanly when approve_request RPC returns error', async () => {
+    it('approve falls back cleanly only when approve_request RPC function is missing (PGRST202)', async () => {
       const { factory, mocks } = createMockFactory({
         singleRequestResult: {
           data: {
@@ -764,7 +764,7 @@ describe('/api/requests routes', () => {
         },
         rpcResult: {
           data: null,
-          error: { message: 'function approve_request does not exist' },
+          error: { code: 'PGRST202', message: 'Could not find the function public.approve_request' },
         },
       });
 
@@ -781,6 +781,73 @@ describe('/api/requests routes', () => {
       expect(mocks.requestUpdates[0].payload.status).toBe('approved');
       expect(mocks.requestUpdates[1].payload.status).toBe('rejected');
       expect(mocks.requestUpdates[1].neqs).toEqual([['id', 'req-1']]);
+    });
+
+    it('approve returns 409 without fallback when approve_request RPC returns a conflict error (P0001)', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { factory, mocks } = createMockFactory({
+        singleRequestResult: {
+          data: {
+            id: 'req-1',
+            item_id: 'item-1',
+            owner_id: 'user-1',
+            status: 'pending',
+            item: { status: 'available' },
+          },
+          error: null,
+        },
+        rpcResult: {
+          data: null,
+          error: { code: 'P0001', message: 'Request is no longer pending' },
+        },
+      });
+
+      const res = await buildApp(factory).request(
+        '/api/requests/req-1/approve',
+        { method: 'POST', headers: { Authorization: 'Bearer tok' } },
+        makeEnv()
+      );
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({
+        error: 'Request is no longer pending',
+      });
+      expect(mocks.requestUpdates).toHaveLength(0);
+      errSpy.mockRestore();
+    });
+
+    it('approve returns 500 if fallback update fails', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { factory } = createMockFactory({
+        singleRequestResult: {
+          data: {
+            id: 'req-1',
+            item_id: 'item-1',
+            owner_id: 'user-1',
+            status: 'pending',
+            item: { status: 'available' },
+          },
+          error: null,
+        },
+        rpcResult: {
+          data: null,
+          error: { code: '42883', message: 'function approve_request does not exist' },
+        },
+        updateRequestQueue: [
+          {
+            data: null,
+            error: { message: 'fallback update failed' },
+          },
+        ],
+      });
+
+      const res = await buildApp(factory).request(
+        '/api/requests/req-1/approve',
+        { method: 'POST', headers: { Authorization: 'Bearer tok' } },
+        makeEnv()
+      );
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Failed to approve request.' });
+      errSpy.mockRestore();
     });
 
     it('reject requires non-empty reason and transitions pending -> rejected', async () => {
@@ -901,6 +968,33 @@ describe('/api/requests routes', () => {
       expect(mocks.itemUpdates[0].eqs).toEqual([['id', 'item-1']]);
     });
 
+    it('pickup returns 500 when updating item status fails', async () => {
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { factory } = createMockFactory({
+        singleRequestResult: {
+          data: {
+            id: 'req-1',
+            item_id: 'item-1',
+            owner_id: 'user-1',
+            status: 'approved',
+          },
+          error: null,
+        },
+        updateItemResult: {
+          data: null,
+          error: { message: 'item update failed' },
+        },
+      });
+      const res = await buildApp(factory).request(
+        '/api/requests/req-1/pickup',
+        { method: 'POST', headers: { Authorization: 'Bearer tok' } },
+        makeEnv()
+      );
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'Failed to record item pickup.' });
+      errSpy.mockRestore();
+    });
+
     it('return transitions borrowing -> return_submitted', async () => {
       const { factory, mocks } = createMockFactory({
         singleRequestResult: {
@@ -981,7 +1075,7 @@ describe('/api/requests routes', () => {
         },
         rpcResult: {
           data: null,
-          error: { message: 'RPC unavailable' },
+          error: { code: 'PGRST202', message: 'Could not find the function public.confirm_return' },
         },
       });
       const fallbackRes = await buildApp(fallbackFactory).request(
@@ -1002,6 +1096,40 @@ describe('/api/requests routes', () => {
         status: 'available',
         condition: 'Good',
       });
+
+      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { factory: conflictFactory, mocks: conflictMocks } = createMockFactory({
+        singleRequestResult: {
+          data: {
+            id: 'req-1',
+            item_id: 'item-1',
+            owner_id: 'user-1',
+            status: 'return_submitted',
+          },
+          error: null,
+        },
+        rpcResult: {
+          data: null,
+          error: { code: 'P0001', message: 'Return already confirmed' },
+        },
+      });
+      const conflictRes = await buildApp(conflictFactory).request(
+        '/api/requests/req-1/confirm-return',
+        {
+          method: 'POST',
+          headers: {
+            Authorization: 'Bearer tok',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ condition: 'Good' }),
+        },
+        makeEnv()
+      );
+      expect(conflictRes.status).toBe(409);
+      expect(await conflictRes.json()).toEqual({ error: 'Return already confirmed' });
+      expect(conflictMocks.requestUpdates).toHaveLength(0);
+      expect(conflictMocks.itemUpdates).toHaveLength(0);
+      errSpy.mockRestore();
     });
   });
 });

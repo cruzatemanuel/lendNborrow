@@ -46,6 +46,17 @@ async function fetchBorrowRequestById(
   return supabaseAdmin.from('borrow_requests').select('*').eq('id', id).single();
 }
 
+function isMissingRpcFunctionError(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  return (
+    error.code === 'PGRST202' ||
+    error.code === '42883' ||
+    /could not find the function|does not exist/i.test(error.message || '')
+  );
+}
+
 /**
  * Creates the `/api/requests` router mirroring all 10 Express borrow-request endpoints.
  */
@@ -326,7 +337,7 @@ export function createRequestsRoutes(): Hono<AppEnv> {
         }
       );
 
-      if (!rpcError && rpcResult) {
+      if (!rpcError) {
         return c.json({
           message:
             'Request approved successfully. Other pending requests have been declined.',
@@ -334,13 +345,33 @@ export function createRequestsRoutes(): Hono<AppEnv> {
         });
       }
 
+      if (!isMissingRpcFunctionError(rpcError)) {
+        logError({
+          event: 'approve_request_rpc_conflict',
+          code: rpcError.code,
+          message: rpcError.message,
+        });
+        return c.json(
+          { error: rpcError.message || 'Request state conflict.' },
+          409
+        );
+      }
+
       const now = new Date().toISOString();
-      await supabaseAdmin
+      const { error: approveUpdateError } = await supabaseAdmin
         .from('borrow_requests')
         .update({ status: 'approved', updated_at: now })
         .eq('id', id);
 
-      await supabaseAdmin
+      if (approveUpdateError) {
+        logError({
+          event: 'approve_request_fallback_update_error',
+          message: approveUpdateError.message,
+        });
+        return c.json({ error: 'Failed to approve request.' }, 500);
+      }
+
+      const { error: rejectOthersError } = await supabaseAdmin
         .from('borrow_requests')
         .update({
           status: 'rejected',
@@ -351,13 +382,23 @@ export function createRequestsRoutes(): Hono<AppEnv> {
         .eq('status', 'pending')
         .neq('id', id);
 
+      if (rejectOthersError) {
+        logError({
+          event: 'approve_request_fallback_reject_others_error',
+          message: rejectOthersError.message,
+        });
+        return c.json({ error: 'Failed to approve request.' }, 500);
+      }
+
       return c.json({
         message: 'Request approved successfully.',
       });
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      logError({ event: 'approve_request_error', message });
-      return c.json({ error: message || 'Failed to approve request.' }, 500);
+      logError({
+        event: 'approve_request_error',
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return c.json({ error: 'Failed to approve request.' }, 500);
     }
   });
 
@@ -539,13 +580,21 @@ export function createRequestsRoutes(): Hono<AppEnv> {
         return c.json({ error: reqUpdateError.message }, 400);
       }
 
-      await supabaseAdmin
+      const { error: itemUpdateError } = await supabaseAdmin
         .from('items')
         .update({
           status: 'borrowed',
           updated_at: now,
         })
         .eq('id', reqData.item_id);
+
+      if (itemUpdateError) {
+        logError({
+          event: 'pickup_item_update_error',
+          message: itemUpdateError.message,
+        });
+        return c.json({ error: 'Failed to record item pickup.' }, 500);
+      }
 
       return c.json({
         message: 'Item pickup confirmed. Borrowing is now active.',
@@ -680,17 +729,29 @@ export function createRequestsRoutes(): Hono<AppEnv> {
         }
       );
 
-      if (!rpcError && rpcResult) {
+      if (!rpcError) {
         return c.json({
           message: 'Return confirmed! Item has been marked available.',
           request: rpcResult,
         });
       }
 
+      if (!isMissingRpcFunctionError(rpcError)) {
+        logError({
+          event: 'confirm_return_rpc_conflict',
+          code: rpcError.code,
+          message: rpcError.message,
+        });
+        return c.json(
+          { error: rpcError.message || 'Request state conflict.' },
+          409
+        );
+      }
+
       const now = new Date().toISOString();
       const cleanCondition = (condition || 'Good').trim();
 
-      const { data: updatedReq } = await supabaseAdmin
+      const { data: updatedReq, error: reqUpdateError } = await supabaseAdmin
         .from('borrow_requests')
         .update({
           status: 'returned',
@@ -702,7 +763,15 @@ export function createRequestsRoutes(): Hono<AppEnv> {
         .select()
         .single();
 
-      await supabaseAdmin
+      if (reqUpdateError) {
+        logError({
+          event: 'confirm_return_fallback_req_error',
+          message: reqUpdateError.message,
+        });
+        return c.json({ error: 'Failed to confirm return.' }, 500);
+      }
+
+      const { error: itemUpdateError } = await supabaseAdmin
         .from('items')
         .update({
           status: 'available',
@@ -710,6 +779,14 @@ export function createRequestsRoutes(): Hono<AppEnv> {
           updated_at: now,
         })
         .eq('id', reqData.item_id);
+
+      if (itemUpdateError) {
+        logError({
+          event: 'confirm_return_fallback_item_error',
+          message: itemUpdateError.message,
+        });
+        return c.json({ error: 'Failed to confirm return.' }, 500);
+      }
 
       return c.json({
         message: 'Return confirmed! Item is now available.',

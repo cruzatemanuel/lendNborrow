@@ -81,7 +81,7 @@ describe('Hono Worker app entrypoint & routing', () => {
 
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({
-      error: 'Unexpected factory explosion',
+      error: 'An unexpected server error occurred.',
     });
 
     expect(errorSpy).toHaveBeenCalledTimes(1);
@@ -91,6 +91,35 @@ describe('Hono Worker app entrypoint & routing', () => {
     expect(parsed.level).toBe('error');
     expect(parsed.message).toBe('Unexpected factory explosion');
     expect(parsed.status).toBe(500);
+  });
+
+  it('masks 500 HTTPException messages and returns custom err.res when present', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const secret500Factory: SupabaseClientFactory = () => {
+      throw new HTTPException(500, { message: 'secret internal db string' });
+    };
+
+    const app500 = createApp({ supabaseClientFactory: secret500Factory });
+    const res500 = await app500.request('http://localhost/api/health', {}, makeEnv());
+    expect(res500.status).toBe(500);
+    expect(await res500.json()).toEqual({
+      error: 'An unexpected server error occurred.',
+    });
+
+    const customResFactory: SupabaseClientFactory = () => {
+      throw new HTTPException(429, {
+        res: new Response(JSON.stringify({ error: 'Rate limit exceeded' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      });
+    };
+    const appCustom = createApp({ supabaseClientFactory: customResFactory });
+    const resCustom = await appCustom.request('http://localhost/api/health', {}, makeEnv());
+    expect(resCustom.status).toBe(429);
+    expect(await resCustom.json()).toEqual({ error: 'Rate limit exceeded' });
+
+    errorSpy.mockRestore();
   });
 
   it('respects HTTPException status codes in the global error handler', async () => {
