@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -335,5 +336,39 @@ describe('Auth flows, ProtectedRoute, and legacy .html compatibility', () => {
     expect(
       await screen.findByRole('heading', { name: /404 — Page Not Found/i })
     ).toBeInTheDocument();
+  });
+
+  it('AuthCallbackPage under React StrictMode sends POST /api/auth/google/session strictly once and navigates', async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/me') {
+        return Promise.resolve(makeJsonResponse({ error: 'Unauthorized' }, 401));
+      }
+      if (url === '/api/auth/google/session' && init?.method === 'POST') {
+        return Promise.resolve(makeJsonResponse({ user: completeUser }, 200));
+      }
+      return Promise.resolve(makeJsonResponse({ error: `Unexpected ${url}` }, 404));
+    });
+
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/auth-callback.html#access_token=strict-tok']}>
+          <App />
+          <LocationProbe />
+        </MemoryRouter>
+      </StrictMode>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/dashboard');
+    });
+
+    const googleCalls = fetchMock.mock.calls.filter(
+      ([url, init]) => url === '/api/auth/google/session' && init?.method === 'POST'
+    );
+    expect(googleCalls).toHaveLength(1);
+    expect(JSON.parse(googleCalls[0][1]!.body as string)).toEqual({
+      access_token: 'strict-tok',
+    });
   });
 });

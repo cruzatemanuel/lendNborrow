@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { JSX } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import type { AuthUserResponse } from '../types/auth';
 
 /**
  * Google OAuth callback handler rendered directly on both /auth-callback and /auth-callback.html
@@ -12,6 +13,8 @@ export function AuthCallbackPage(): JSX.Element {
   const location = useLocation();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  // Preserved across React StrictMode simulated unmount/remount so token exchange runs once.
+  const exchangeRef = useRef<{ token: string; promise: Promise<AuthUserResponse> } | null>(null);
 
   useEffect(() => {
     document.title = 'Verifying Sign-In — lendNborrow';
@@ -38,9 +41,18 @@ export function AuthCallbackPage(): JSX.Element {
       };
     }
 
-    async function verifySession(token: string) {
+    if (exchangeRef.current?.token !== accessToken) {
+      exchangeRef.current = {
+        token: accessToken,
+        promise: completeGoogleSession(accessToken),
+      };
+    }
+
+    const sessionPromise = exchangeRef.current.promise;
+
+    async function verifySession() {
       try {
-        const result = await completeGoogleSession(token);
+        const result = await sessionPromise;
         if (!active) return;
 
         const { user } = result;
@@ -59,7 +71,7 @@ export function AuthCallbackPage(): JSX.Element {
       }
     }
 
-    void verifySession(accessToken);
+    void verifySession();
 
     return () => {
       active = false;
