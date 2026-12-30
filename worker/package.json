@@ -1,0 +1,19 @@
+{
+  "name": "lendnborrow-worker",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
+    "hono": "^5.0.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261227.1",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

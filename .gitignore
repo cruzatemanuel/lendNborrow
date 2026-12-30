@@ -23,8 +23,16 @@ Thumbs.db
 tmp/
 dist/
 client/dist/
+worker/dist/
+worker/node_modules/
 build/
 *.tsbuildinfo
+
+# Cloudflare
+.dev.vars*
+.cf/
+.cloudflare/
+.wrangler/
 
 .agents/
 skills-lock.json
