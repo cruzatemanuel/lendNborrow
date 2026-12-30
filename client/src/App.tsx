@@ -13,8 +13,11 @@ import { CheckEmailPage } from './pages/CheckEmailPage';
 import { HomePage } from './pages/HomePage';
 import { ItemDetailPage } from './pages/ItemDetailPage';
 import { ListingFormPage } from './pages/ListingFormPage';
+import { MyBorrowsPage } from './pages/MyBorrowsPage';
+import { MyListingsPage } from './pages/MyListingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ProfilePage } from './pages/ProfilePage';
+import { ReturnConfirmPage } from './pages/ReturnConfirmPage';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
 
@@ -23,25 +26,17 @@ function RedirectPreserveQuery({ to }: { to: string }): JSX.Element {
   return <Navigate to={`${to}${location.search}${location.hash}`} replace />;
 }
 
-function LegacyItemRedirect(): JSX.Element {
+function LegacyIdQueryRedirect({
+  buildTarget,
+}: {
+  buildTarget: (id: string | null) => string;
+}): JSX.Element {
   const [searchParams] = useSearchParams();
-  const id = searchParams.get('id')?.trim();
-  if (!id) {
-    return <Navigate to="/browse" replace />;
-  }
+  const id = searchParams.get('id')?.trim() || null;
   const rest = new URLSearchParams(searchParams);
   rest.delete('id');
   const qs = rest.toString();
-  return <Navigate to={`/items/${encodeURIComponent(id)}${qs ? `?${qs}` : ''}`} replace />;
-}
-
-function LegacyListingFormRedirect(): JSX.Element {
-  const [searchParams] = useSearchParams();
-  const id = searchParams.get('id')?.trim();
-  const rest = new URLSearchParams(searchParams);
-  rest.delete('id');
-  const qs = rest.toString();
-  const target = id ? `/listings/${encodeURIComponent(id)}/edit` : '/listings/new';
+  const target = buildTarget(id);
   return <Navigate to={`${target}${qs ? `?${qs}` : ''}`} replace />;
 }
 
@@ -60,6 +55,15 @@ function UnauthorizedBridge(): null {
 
   return null;
 }
+
+const listingTarget = (id: string | null): string =>
+  id ? `/listings/${encodeURIComponent(id)}/edit` : '/listings/new';
+
+const itemTarget = (id: string | null): string =>
+  id ? `/items/${encodeURIComponent(id)}` : '/browse';
+
+const returnTarget = (id: string | null): string =>
+  id ? `/returns/${encodeURIComponent(id)}` : '/my-listings';
 
 /**
  * Root application component wiring global providers, auth redirect bridge,
@@ -80,7 +84,10 @@ export function App(): JSX.Element {
               <Route path="/browse.html" element={<RedirectPreserveQuery to="/browse" />} />
 
               <Route path="/items/:id" element={<ItemDetailPage />} />
-              <Route path="/item.html" element={<LegacyItemRedirect />} />
+              <Route
+                path="/item.html"
+                element={<LegacyIdQueryRedirect buildTarget={itemTarget} />}
+              />
 
               <Route path="/signin" element={<SignInPage />} />
               <Route path="/signin.html" element={<RedirectPreserveQuery to="/signin" />} />
@@ -102,17 +109,56 @@ export function App(): JSX.Element {
               <Route path="/auth-callback" element={<AuthCallbackPage />} />
               <Route path="/auth-callback.html" element={<AuthCallbackPage />} />
 
-              <Route path="/listing-form" element={<LegacyListingFormRedirect />} />
-              <Route path="/listing-form.html" element={<LegacyListingFormRedirect />} />
-              <Route path="/add-item.html" element={<LegacyListingFormRedirect />} />
-              <Route path="/edit-item.html" element={<LegacyListingFormRedirect />} />
+              <Route
+                path="/listing-form"
+                element={<LegacyIdQueryRedirect buildTarget={listingTarget} />}
+              />
+              <Route
+                path="/listing-form.html"
+                element={<LegacyIdQueryRedirect buildTarget={listingTarget} />}
+              />
+              <Route
+                path="/add-item.html"
+                element={<LegacyIdQueryRedirect buildTarget={listingTarget} />}
+              />
+              <Route
+                path="/edit-item.html"
+                element={<LegacyIdQueryRedirect buildTarget={listingTarget} />}
+              />
 
               <Route element={<ProtectedRoute />}>
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/listings/new" element={<ListingFormPage />} />
                 <Route path="/listings/:id/edit" element={<ListingFormPage />} />
+                <Route path="/my-listings" element={<MyListingsPage />} />
+                <Route path="/my-borrows" element={<MyBorrowsPage />} />
+                <Route path="/returns/:id" element={<ReturnConfirmPage />} />
               </Route>
               <Route path="/profile.html" element={<RedirectPreserveQuery to="/profile" />} />
+              <Route
+                path="/my-listings.html"
+                element={<RedirectPreserveQuery to="/my-listings" />}
+              />
+              <Route
+                path="/incoming-requests.html"
+                element={<RedirectPreserveQuery to="/my-listings" />}
+              />
+              <Route
+                path="/my-borrows.html"
+                element={<RedirectPreserveQuery to="/my-borrows" />}
+              />
+              <Route
+                path="/my-requests.html"
+                element={<RedirectPreserveQuery to="/my-borrows" />}
+              />
+              <Route
+                path="/borrowed.html"
+                element={<RedirectPreserveQuery to="/my-borrows" />}
+              />
+              <Route
+                path="/return.html"
+                element={<LegacyIdQueryRedirect buildTarget={returnTarget} />}
+              />
 
               <Route path="*" element={<NotFoundPage />} />
             </Route>
