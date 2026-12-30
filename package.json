@@ -5,7 +5,13 @@
   "type": "module",
   "scripts": {
     "start": "npm --prefix server start",
-    "dev": "npm --prefix server run dev",
-    "smoke": "npm --prefix server run smoke"
+    "dev": "sh -c 'trap \"kill 0\" EXIT INT TERM; npm --prefix server run dev & npm --prefix client run dev & wait'",
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
+    "build": "npm --prefix client run build",
+    "test:client": "npm --prefix client test",
+    "smoke": "npm --prefix server run smoke",
+    "verify:spa": "node server/scripts/verify-spa-cutover.js"
   }
 }

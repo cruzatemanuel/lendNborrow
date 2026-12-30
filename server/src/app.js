@@ -1,5 +1,6 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
@@ -12,8 +13,9 @@ import analyticsRouter from './routes/analytics.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-// Root of project containing HTML, css, js, assets
-const rootDir = path.resolve(__dirname, '../../');
+// Built React SPA directory (served exclusively instead of repo root)
+const clientDistDir = path.resolve(__dirname, '../../client/dist');
+const spaIndexPath = path.join(clientDistDir, 'index.html');
 
 const app = express();
 
@@ -29,40 +31,37 @@ app.use('/api/items', itemsRouter);
 app.use('/api/requests', requestsRouter);
 app.use('/api/analytics', analyticsRouter);
 
-// Serve static frontend files from project root
-app.use(express.static(rootDir, {
-  extensions: ['html']
-}));
-
-// Route aliases / compatibility rewrites for friendly URLs
-app.get('/login', (req, res) => res.redirect('/signin.html'));
-app.get('/register', (req, res) => res.redirect('/signup.html'));
-app.get('/login.html', (req, res) => res.redirect('/signin.html'));
-app.get('/register.html', (req, res) => res.redirect('/signup.html'));
-app.get('/add-item.html', (req, res) => res.redirect('/listing-form.html'));
-app.get('/edit-item.html', (req, res) => res.redirect('/listing-form.html'));
-app.get('/incoming-requests.html', (req, res) => res.redirect('/my-listings.html'));
-app.get('/my-requests.html', (req, res) => res.redirect('/my-borrows.html'));
-app.get('/borrowed.html', (req, res) => res.redirect('/my-borrows.html'));
-
-// Root route serves index.html
-app.get('/', (req, res) => {
-  res.sendFile(path.join(rootDir, 'index.html'));
-});
-
 // 404 for unhandled API calls
 app.use('/api/*', (req, res) => {
   res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
 });
 
-// Fallback to 404.html or generic 404 for client requests
-app.use((req, res) => {
-  const custom404 = path.join(rootDir, '404.html');
-  res.status(404).sendFile(custom404, (err) => {
-    if (err) {
-      res.status(404).send('404 Not Found');
+// Serve static frontend build assets ONLY from client/dist
+app.use(express.static(clientDistDir));
+
+// SPA fallback: serve client/dist/index.html for all non-/api/* GET requests
+// (React Router handles clean and legacy .html URLs while preserving hash fragments & query params)
+app.get('*', (req, res, next) => {
+  if (!fs.existsSync(spaIndexPath)) {
+    return res.status(503).json({
+      error: 'Frontend build not found (client/dist/index.html). Run `npm run build` first.'
+    });
+  }
+  res.sendFile(spaIndexPath, (err) => {
+    if (err && !res.headersSent) {
+      if (err.code === 'ENOENT') {
+        return res.status(503).json({
+          error: 'Frontend build not found (client/dist/index.html). Run `npm run build` first.'
+        });
+      }
+      next(err);
     }
   });
+});
+
+// 404 for non-GET, non-/api/* requests
+app.use((req, res) => {
+  res.status(404).send('404 Not Found');
 });
 
 // Global error handler
