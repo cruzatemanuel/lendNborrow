@@ -10,6 +10,7 @@ import { ToastProvider } from './context/ToastContext';
 import { AuthCallbackPage } from './pages/AuthCallbackPage';
 import { BrowsePage } from './pages/BrowsePage';
 import { CheckEmailPage } from './pages/CheckEmailPage';
+import { DashboardPage } from './pages/DashboardPage';
 import { HomePage } from './pages/HomePage';
 import { ItemDetailPage } from './pages/ItemDetailPage';
 import { ListingFormPage } from './pages/ListingFormPage';
@@ -127,6 +128,7 @@ export function App(): JSX.Element {
               />
 
               <Route element={<ProtectedRoute />}>
+                <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/listings/new" element={<ListingFormPage />} />
                 <Route path="/listings/:id/edit" element={<ListingFormPage />} />
@@ -134,6 +136,10 @@ export function App(): JSX.Element {
                 <Route path="/my-borrows" element={<MyBorrowsPage />} />
                 <Route path="/returns/:id" element={<ReturnConfirmPage />} />
               </Route>
+              <Route
+                path="/dashboard.html"
+                element={<RedirectPreserveQuery to="/dashboard" />}
+              />
               <Route path="/profile.html" element={<RedirectPreserveQuery to="/profile" />} />
               <Route
                 path="/my-listings.html"
