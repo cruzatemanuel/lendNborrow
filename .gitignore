@@ -1,6 +1,7 @@
 # Node.js
 node_modules/
 server/node_modules/
+client/node_modules/
 *.log
 
 # Environment files
@@ -21,7 +22,9 @@ Thumbs.db
 # Temporary and build
 tmp/
 dist/
+client/dist/
 build/
+*.tsbuildinfo
 
 .agents/
 skills-lock.json
